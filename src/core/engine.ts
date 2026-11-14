@@ -465,6 +465,7 @@ export class Engine {
       const inSource = file.startsWith(sourceDir + path.sep);
       const inPlugins = file.includes(`${path.sep}.ngwg${path.sep}plugins${path.sep}`);
       if (!inSource && !inPlugins) continue;
+      for (const owner of ownersOf.get(file) ?? []) reparse.add(owner);
       if (this.findParser(parsers, extOf(file))) {
         reparse.add(file);
         continue;
@@ -478,13 +479,22 @@ export class Engine {
       this.state.sources.set(file, this.assetObject(sourceDir, file, rel));
     }
 
+    // Remove old outputs before any worker writes replacements. A shared
+    // object stays alive while an unchanged owner still references it.
+    for (const owner of reparse) {
+      for (const key of this.derivedByOwner.get(owner) ?? []) {
+        if (!(ownersOf.get(key) ?? []).some((other) => !reparse.has(other))) {
+          this.state.sources.delete(key);
+        }
+      }
+      this.derivedByOwner.delete(owner);
+      this.state.sources.delete(owner);
+    }
+
     const pool = new Pool(this.opts.concurrency ?? 8);
     this.parsePool = pool;
     try {
       await pool.run([...reparse], async (owner) => {
-        for (const key of this.derivedByOwner.get(owner) ?? []) this.state!.sources.delete(key);
-        this.derivedByOwner.delete(owner);
-        this.state!.sources.delete(owner);
         if (!(await exists(owner))) return;
         const entry = this.findParser(parsers, extOf(owner));
         if (!entry) return;
