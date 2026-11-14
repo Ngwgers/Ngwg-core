@@ -335,6 +335,15 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
       throw e;
     }
 
+    const duplicate = pending.find((p) => p.manifest.name === manifest.name);
+    if (duplicate) {
+      throw new PluginLoadError(
+        `plugins "${duplicate.key}" and "${key}" declare the same manifest name "${manifest.name}". ` +
+          `Plugin names must be unique to isolate options and event permissions. ` +
+          `Remove the duplicate declaration in ngwg.yaml or rename the plugin in ngwg-plugin.yaml, then run ngwg build.`,
+      );
+    }
+
     const result = await importPlugin(pluginRoot, manifest, log);
     if (!result.ok) {
       const msg = `plugin "${key}" (${manifest.name} v${manifest.version}) failed to load:\n  ` + result.errors.join("\n  ");
