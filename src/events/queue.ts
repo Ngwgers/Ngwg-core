@@ -53,6 +53,8 @@ export class ReservedStepDenied extends Error {
 export class EventQueue {
   private handlers = new Map<string, HandlerEntry[]>();
   private queue: QueuedEvent[] = [];
+  private after = new Map<string, QueuedEvent[]>();
+  private completed = new Set<string>();
   private draining = false;
   /** set while draining so we can reject re-entrant workflow mutation */
   private current: QueuedEvent | null = null;
@@ -81,8 +83,15 @@ export class EventQueue {
         for (const h of this.handlers.get(evt.name) ?? []) {
           await h.fn(evt.payload, evt);
         }
+        this.completed.add(evt.name);
+        const injected = this.after.get(evt.name);
+        this.after.delete(evt.name);
+        if (injected) this.queue.unshift(...injected);
         this.current = null;
       }
+    } catch (e) {
+      this.clearPending();
+      throw e;
     } finally {
       this.draining = false;
       this.current = null;
@@ -90,9 +99,10 @@ export class EventQueue {
   }
 
   /**
-   * Splice a custom event into the main workflow, to be processed right after
-   * the first *pending* occurrence of `afterStep`. If the step is not pending,
-   * the event is appended to the end of the queue.
+   * Dispatch after all handlers of the target event, in registration order.
+   * Future pipeline steps are retained even though the engine emits one step
+   * at a time. An already completed target (or an unknown, unscheduled event)
+   * falls back to the end of the current queue.
    *
    * This is the dangerous capability: only trusted plugins may call it.
    */
@@ -105,8 +115,18 @@ export class EventQueue {
     }
     const item: QueuedEvent = { name: evt.name, payload: evt.payload, source: plugin };
     const idx = this.queue.findIndex((q) => q.name === afterStep);
-    if (idx >= 0) this.queue.splice(idx + 1, 0, item);
-    else this.queue.push(item);
+    if (idx >= 0 || this.current?.name === afterStep || (isReservedStep(afterStep) && !this.completed.has(afterStep))) {
+      const list = this.after.get(afterStep) ?? [];
+      list.push(item);
+      this.after.set(afterStep, list);
+    } else this.queue.push(item);
+  }
+
+  /** Discard queued work at run boundaries or after a failed dispatch. */
+  clearPending(): void {
+    this.queue.length = 0;
+    this.after.clear();
+    this.completed.clear();
   }
 
   /** Plugins trusted for custom event injection */
@@ -130,6 +150,7 @@ export class EventQueue {
     }
     this.trustedPlugins.clear();
     this.queue.length = 0;
+    this.after.clear();
   }
 }
 

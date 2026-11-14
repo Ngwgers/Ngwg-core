@@ -81,6 +81,7 @@ export class Engine {
   readonly queue: EventQueue;
   state: EngineState | null = null;
   private runToken = 0;
+  private runTail: Promise<void> = Promise.resolve();
   private pluginContexts = new Map<string, PluginContext>();
   helperMap: Record<string, (...args: any[]) => any> = {};
   /** pool of the source-parse step currently in flight (aborted by a newer run) */
@@ -153,6 +154,18 @@ export class Engine {
     // flight (RunInterrupted covers the step boundaries, PoolAborted the work
     // inside a step)
     this.parsePool?.abort();
+    // One queue drain belongs to one run. Wait for an interrupted run's
+    // current worker/handler to settle before starting the replacement.
+    const run = this.runTail.then(async () => {
+      if (token !== this.runToken) return;
+      await this.runWorkflow(opts, token);
+    });
+    this.runTail = run.catch(() => {});
+    return run;
+  }
+
+  private async runWorkflow(opts: { reset: ResetLevel; changed?: string[] }, token: number): Promise<void> {
+    this.queue.clearPending();
 
     const steps: string[] =
       opts.reset === "all"
@@ -170,6 +183,8 @@ export class Engine {
     } catch (e) {
       if (e instanceof RunInterrupted || e instanceof PoolAborted) return; // superseded, not an error
       throw e;
+    } finally {
+      if (token === this.runToken) this.queue.clearPending();
     }
   }
 
