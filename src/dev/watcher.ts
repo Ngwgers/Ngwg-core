@@ -13,6 +13,20 @@ export interface FileChange {
   kind: ChangeKind;
 }
 
+export interface ReloadPlan {
+  reset: "all" | "theme" | "sources";
+  changed: string[];
+}
+
+/** Preserve every changed path and the strongest reset while a build is busy. */
+export function mergeReloadPlans(pending: ReloadPlan | null, incoming: ReloadPlan): ReloadPlan {
+  const rank = { sources: 0, theme: 1, all: 2 };
+  return {
+    reset: pending && rank[pending.reset] > rank[incoming.reset] ? pending.reset : incoming.reset,
+    changed: [...new Set([...(pending?.changed ?? []), ...incoming.changed])],
+  };
+}
+
 export interface WatcherRoots {
   configFiles: string[];
   themeRoot: string | null;
@@ -142,7 +156,7 @@ export class Watcher {
 }
 
 /** Collapse a batch of changes into the strongest reset level + changed files. */
-export function planReload(changes: FileChange[]): { reset: "all" | "theme" | "sources"; changed: string[] } {
+export function planReload(changes: FileChange[]): ReloadPlan {
   const kinds = new Set(changes.map((c) => c.kind));
   const changed = changes.map((c) => c.path);
   if (kinds.has("config") || kinds.has("plugin")) return { reset: "all", changed };

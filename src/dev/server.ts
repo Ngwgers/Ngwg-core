@@ -11,7 +11,7 @@ import { Engine } from "../core/engine.ts";
 import { Logger } from "../util/log.ts";
 import { CONFIG_FILENAMES } from "../config/loader.ts";
 import { exists, readBytes } from "../util/fs.ts";
-import { Watcher, planReload, type WatcherRoots } from "./watcher.ts";
+import { Watcher, planReload, mergeReloadPlans, type ReloadPlan, type WatcherRoots } from "./watcher.ts";
 
 const LIVE_RELOAD_JS = `
 // ngwg live-reload client
@@ -83,7 +83,7 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
   const clients = new Set<any>();
 
   let busy = false;
-  let rerunPending: { reset: "all" | "theme" | "sources"; changed: string[] } | null = null;
+  let rerunPending: ReloadPlan | null = null;
 
   const broadcast = (msg: string) => {
     for (const ws of clients) {
@@ -109,9 +109,9 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
     };
   };
 
-  const runAndNotify = async (plan: { reset: "all" | "theme" | "sources"; changed: string[] }, label: string) => {
+  const runAndNotify = async (plan: ReloadPlan, label: string) => {
     if (busy) {
-      rerunPending = plan; // coalesce bursts; the newest plan wins
+      rerunPending = mergeReloadPlans(rerunPending, plan);
       return;
     }
     busy = true;
