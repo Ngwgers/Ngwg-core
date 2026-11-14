@@ -64,8 +64,8 @@ export async function buildSiteData(
 
   const pages = all.filter((s) => s.kind === "page");
 
-  const tags: Record<string, SourceObject[]> = {};
-  const categories: Record<string, SourceObject[]> = {};
+  const tags: Record<string, SourceObject[]> = Object.create(null);
+  const categories: Record<string, SourceObject[]> = Object.create(null);
   for (const post of posts) {
     for (const tag of toStringArray(post.meta.tags)) {
       (tags[tag] ??= []).push(post);
