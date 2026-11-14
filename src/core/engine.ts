@@ -336,7 +336,7 @@ export class Engine {
     q.on(Steps.DATA_PROCESS, async () => {
       this.assertCurrent(this.interruptToken);
       const st = this.state!;
-      st.data = buildSiteData(st.config, st.sources, st.plugins.helpers, this.pluginContexts);
+      st.data = await buildSiteData(st.config, st.sources, st.plugins.helpers, this.pluginContexts);
       this.log.info(
         `data: ${st.data.posts.length} post(s), ${Object.keys(st.data.tags).length} tag(s), ` +
           `${Object.keys(st.data.categories).length} category(ies)`,

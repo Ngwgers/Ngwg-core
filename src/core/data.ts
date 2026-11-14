@@ -30,12 +30,12 @@ function toStringArray(v: any): string[] {
     .filter(Boolean);
 }
 
-export function buildSiteData(
+export async function buildSiteData(
   config: UserConfig,
   sources: Map<string, SourceObject>,
   helperPlugins: LoadedUnit<HelperUnitV1>[],
   contexts: Map<string, PluginContext>,
-): SiteData {
+): Promise<SiteData> {
   const all = [...sources.values()];
   // pinned posts (`pinned: true`) lead every listing; within a group the
   // usual newest-first date order applies. Prev/next follow this same order,
@@ -106,7 +106,7 @@ export function buildSiteData(
     if (!helper.unit.buildData) continue;
     const ctx = contexts.get(helper.plugin);
     try {
-      const extra = helper.unit.buildData(ctx!, data, posts);
+      const extra = await helper.unit.buildData(ctx!, data, posts);
       Object.assign(data.extra, extra && typeof extra === "object" ? extra : {});
     } catch (e) {
       throw new Error(`helper plugin "${helper.unit.name}" buildData() failed: ${(e as Error).message}`);
