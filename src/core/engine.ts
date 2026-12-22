@@ -547,7 +547,21 @@ export class Engine {
 
   private async deploy() {
     const st = this.state!;
-    const publicDir = path.resolve(this.rootDir, st.config.public_dir ?? "public");
+    const configuredPublicDir = st.config.public_dir ?? "public";
+    const rootDir = path.resolve(this.rootDir);
+    const publicDir = path.resolve(rootDir, configuredPublicDir);
+    const relativePublicDir = path.relative(rootDir, publicDir);
+    if (
+      relativePublicDir === "" ||
+      relativePublicDir === ".." ||
+      relativePublicDir.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativePublicDir)
+    ) {
+      throw new ConfigError(
+        `public_dir "${configuredPublicDir}" resolves to "${publicDir}", outside the project root or the project root itself. ` +
+          `Set public_dir in ngwg.yaml to a dedicated subdirectory such as "public", then rerun \`ngwg build\`.`,
+      );
+    }
 
     // fill asset bytes (kept out of parse step so watch reloads stay cheap)
     for (const obj of st.sources.values()) {
