@@ -370,8 +370,18 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
 
     const declaredPublic = new Set(optionUnit.public ?? []);
     const declaredPrivate = new Set(optionUnit.private ?? []);
-    const self: Record<string, any> = {};
+    const legacyValue = config.plugin?.[manifest.name];
+    const legacy = legacyValue && typeof legacyValue === "object" && !Array.isArray(legacyValue)
+      ? legacyValue
+      : {};
+    const self: Record<string, any> = { ...legacy };
     const published: Record<string, any> = {};
+    if (Object.keys(legacy).length > 0) {
+      log.warn(
+        `plugin "${manifest.name}" reads legacy plugin.${manifest.name} settings; move them to plugins.${key}.option. ` +
+          `Values in plugins.${key}.option take precedence; keep secrets out of plugin.${manifest.name}, then rerun ngwg build.`,
+      );
+    }
     for (const [k, v] of Object.entries(decl.option ?? {})) {
       if (k === "private") {
         // private options only ever reach the plugin itself
