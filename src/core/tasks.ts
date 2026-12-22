@@ -127,7 +127,9 @@ export function buildRenderTasks(
   for (const [tag, posts] of Object.entries(site.tags)) {
     const task = pageTask(`/tags/${slugify(tag)}/`, layouts.tag, pageContext(site, { tag, posts }, helpers, theme.config as Record<string, any>));
     if (generated.has(task.outPath)) {
-      throw new Error(`tag slug collision: "${tag}" maps to an output already claimed by another tag; rename one tag`);
+      throw new Error(
+        `tag slug collision: "${tag}" maps to an output already claimed by another tag. Rename one tag in source frontmatter, then rerun \`ngwg build\`.`,
+      );
     }
     generated.add(task.outPath);
     addTask(task);
@@ -137,7 +139,9 @@ export function buildRenderTasks(
   for (const [cat, posts] of Object.entries(site.categories)) {
     const task = pageTask(`/categories/${slugify(cat)}/`, layouts.category, pageContext(site, { category: cat, posts }, helpers, theme.config as Record<string, any>));
     if (generated.has(task.outPath)) {
-      throw new Error(`category slug collision: "${cat}" maps to an output already claimed by another category; rename one category`);
+      throw new Error(
+        `category slug collision: "${cat}" maps to an output already claimed by another category. Rename one category in source frontmatter, then rerun \`ngwg build\`.`,
+      );
     }
     generated.add(task.outPath);
     addTask(task);
@@ -164,7 +168,10 @@ export function buildRenderTasks(
   const outputs = new Set<string>();
   for (const task of tasks) {
     if (outputs.has(task.outPath)) {
-      throw new Error(`output path collision: ${path.relative(publicDir, task.outPath)} is claimed by multiple render tasks`);
+      throw new Error(
+        `output path collision: "${path.relative(publicDir, task.outPath)}" is claimed by multiple render tasks. ` +
+          `Check theme assets and source files for the conflicting path, rename one, then rerun \`ngwg build\`.`,
+      );
     }
     outputs.add(task.outPath);
   }
