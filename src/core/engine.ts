@@ -12,6 +12,7 @@
 // A newer run invalidates the older one between steps (RunInterrupted).
 
 import * as path from "node:path";
+import { realpath } from "node:fs/promises";
 import { EventQueue, Steps, ALL_STEPS, isReservedStep, ReservedStepDenied } from "../events/queue.ts";
 import { Logger } from "../util/log.ts";
 import { ensureDir, exists, extOf, isDir, readBytes, rimraf, walkFiles } from "../util/fs.ts";
@@ -554,6 +555,7 @@ export class Engine {
     const configuredPublicDir = st.config.public_dir ?? "public";
     const rootDir = path.resolve(this.rootDir);
     const publicDir = path.resolve(rootDir, configuredPublicDir);
+    const rootReal = await realpath(rootDir);
     const relativePublicDir = path.relative(rootDir, publicDir);
     if (
       relativePublicDir === "" ||
@@ -565,6 +567,34 @@ export class Engine {
         `public_dir "${configuredPublicDir}" resolves to "${publicDir}", outside the project root or the project root itself. ` +
           `Set public_dir in ngwg.yaml to a dedicated subdirectory such as "public", then rerun \`ngwg build\`.`,
       );
+    }
+
+    // Lexical containment is not sufficient when a parent directory is a
+    // symlink. Resolve the output path, or its nearest existing ancestor, so
+    // rimraf cannot follow a project-local symlink into an external directory.
+    let existingAncestor = publicDir;
+    while (true) {
+      try {
+        const realAncestor = await realpath(existingAncestor);
+        const relativeAncestor = path.relative(rootReal, realAncestor);
+        if (
+          relativeAncestor === ".." ||
+          relativeAncestor.startsWith(`..${path.sep}`) ||
+          path.isAbsolute(relativeAncestor)
+        ) {
+          throw new ConfigError(
+            `public_dir "${configuredPublicDir}" resolves through a symlink outside the project root. ` +
+              `Set public_dir in ngwg.yaml to a dedicated directory without external symlink parents, then rerun \`ngwg build\`.`,
+          );
+        }
+        break;
+      } catch (error) {
+        if (error instanceof ConfigError) throw error;
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        const parent = path.dirname(existingAncestor);
+        if (parent === existingAncestor) throw error;
+        existingAncestor = parent;
+      }
     }
 
     // fill asset bytes (kept out of parse step so watch reloads stay cheap)
