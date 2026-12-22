@@ -58,6 +58,20 @@ export function pluginStoreDir(rootDir: string): string {
   return process.env.NGWG_PLUGIN_DIR || path.join(rootDir, ".ngwg", "plugins");
 }
 
+/** Resolve a store-managed plugin key without allowing it outside the store. */
+function storedPluginDir(rootDir: string, key: string): string {
+  const store = path.resolve(pluginStoreDir(rootDir));
+  const dir = path.resolve(store, key);
+  const relative = path.relative(store, dir);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new PluginLoadError(
+      `plugin key "${key}" resolves outside the plugin store "${store}". ` +
+        "Choose a plugin key whose managed directory stays inside the store, then run `ngwg build`.",
+    );
+  }
+  return dir;
+}
+
 function localPathFromUrl(url: string, rootDir: string): string | null {
   if (url.startsWith("file://")) return path.normalize(url.slice("file://".length));
   if (url.startsWith("/") || url.startsWith("./") || url.startsWith("../")) {
@@ -87,8 +101,7 @@ export async function resolvePluginDir(
   }
 
   // Remote URL: managed copy lives in the plugin store.
-  const store = pluginStoreDir(rootDir);
-  const dir = path.join(store, key);
+  const dir = storedPluginDir(rootDir, key);
   if (await exists(path.join(dir, "ngwg-plugin.yaml"))) {
     trace(`plugin "${key}": resolved from plugin store ${dir}`);
     return dir;
@@ -302,7 +315,7 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
   const optional = themeConfig?.plugins?.optional ?? {};
   for (const [k, url] of Object.entries(optional)) {
     if (declarations[k]) continue;
-    const dir = localPathFromUrl(url, rootDir) ?? path.join(pluginStoreDir(rootDir), k);
+    const dir = localPathFromUrl(url, rootDir) ?? storedPluginDir(rootDir, k);
     if (!(await exists(dir))) {
       log.warn(`安装这些插件可能获得更好体验: theme optional plugin "${k}" (${url}) — run \`ngwg plugin install ${k} "${url}"\``);
     }
