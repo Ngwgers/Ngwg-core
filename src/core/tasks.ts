@@ -161,5 +161,13 @@ export function buildRenderTasks(
     });
   }
 
+  const outputs = new Set<string>();
+  for (const task of tasks) {
+    if (outputs.has(task.outPath)) {
+      throw new Error(`output path collision: ${path.relative(publicDir, task.outPath)} is claimed by multiple render tasks`);
+    }
+    outputs.add(task.outPath);
+  }
+
   return tasks;
 }
