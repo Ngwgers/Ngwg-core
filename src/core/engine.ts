@@ -60,6 +60,8 @@ export interface EngineState {
 export interface EngineOptions {
   log?: Logger;
   concurrency?: number;
+  /** include draft and future-scheduled posts in generated site data */
+  includeDrafts?: boolean;
   /**
    * fallback plugin declarations used when neither the user config nor the
    * theme declares a plugin with that key. The CLI hardcodes the official
@@ -337,7 +339,9 @@ export class Engine {
     q.on(Steps.DATA_PROCESS, async () => {
       this.assertCurrent(this.interruptToken);
       const st = this.state!;
-      st.data = await buildSiteData(st.config, st.sources, st.plugins.helpers, this.pluginContexts);
+      st.data = await buildSiteData(st.config, st.sources, st.plugins.helpers, this.pluginContexts, {
+        includeDrafts: this.opts.includeDrafts,
+      });
       this.log.info(
         `data: ${st.data.posts.length} post(s), ${Object.keys(st.data.tags).length} tag(s), ` +
           `${Object.keys(st.data.categories).length} category(ies)`,

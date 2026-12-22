@@ -35,6 +35,7 @@ export async function buildSiteData(
   sources: Map<string, SourceObject>,
   helperPlugins: LoadedUnit<HelperUnitV1>[],
   contexts: Map<string, PluginContext>,
+  options: { includeDrafts?: boolean } = {},
 ): Promise<SiteData> {
   const all = [...sources.values()];
   // pinned posts (`pinned: true`) lead every listing; within a group the
@@ -48,12 +49,20 @@ export async function buildSiteData(
       if (ap !== bp) return bp - ap;
       return postDate(b).getTime() - postDate(a).getTime();
     });
+  const includeDrafts = options.includeDrafts === true;
+  const publishablePosts = allPosts.filter((post) => {
+    if (includeDrafts) return true;
+    if (post.meta.draft === true) return false;
+    if (post.meta.publish_at === undefined || post.meta.publish_at === null || post.meta.publish_at === "") return true;
+    const publishAt = new Date(post.meta.publish_at).getTime();
+    return Number.isFinite(publishAt) && publishAt <= Date.now();
+  });
   // hidden posts (frontmatter `hidden: true`) stay deployed and reachable at
   // their URL, but every listing (index, tags, categories, archives, RSS,
   // sitemap) is built from the visible list only — their tags/categories are
   // neither created nor counted
-  const posts = allPosts.filter((p) => !p.meta.hidden);
-  const hiddenPosts = allPosts.filter((p) => p.meta.hidden);
+  const posts = publishablePosts.filter((p) => !p.meta.hidden);
+  const hiddenPosts = publishablePosts.filter((p) => p.meta.hidden);
 
   // prev (newer) / next (older) links; posts are sorted newest-first.
   // Computed over the visible list so hidden posts never appear as neighbors.

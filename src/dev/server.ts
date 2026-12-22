@@ -53,6 +53,8 @@ export interface DevOptions {
   rootDir: string;
   port?: number;
   log?: Logger;
+  /** include draft and future-scheduled posts in generated site data */
+  includeDrafts?: boolean;
   /**
    * simulated network speed in KB/s: a 10 KB file takes ~1s at speed 10.
    * Negative or 0 disables throttling (default). The CLI --speed flag wins
@@ -76,6 +78,7 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
   const log = opts.log ?? new Logger();
   const engine = new Engine(rootDir, {
     log,
+    includeDrafts: opts.includeDrafts,
     defaultPlugins: opts.defaultPlugins,
     defaultTheme: opts.defaultTheme,
     pluginScript: opts.pluginScript,
