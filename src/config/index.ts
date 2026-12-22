@@ -15,3 +15,4 @@ export {
 } from "./loader.ts";
 export { parseYaml } from "./yaml.ts";
 export { checkNgwgCompatibility, type NgwgCompatibilityResult } from "./compatibility.ts";
+export { loadNgwgLock, LockFileError, type ComponentLockEntry, type NgwgLock } from "./lock.ts";

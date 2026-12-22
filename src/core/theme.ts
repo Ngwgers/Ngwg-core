@@ -21,6 +21,7 @@ import { loadThemeConfig, mergeThemeConfig, parseYaml, checkNgwgCompatibility } 
 import { CORE_VERSION } from "../version.ts";
 import { normalizeLanguage } from "./i18n.ts";
 import type { ThemeDeclaration, ThemeObject, UserConfig } from "../types.ts";
+import type { ComponentLockEntry } from "../config/lock.ts";
 
 // Retain the existing module-level export while the public configuration
 // service owns the implementation.
@@ -131,11 +132,24 @@ export async function cloneIntoStore(
   dest: string,
   validate: (dir: string) => boolean,
   failHint: string,
+  commit?: string,
 ): Promise<void> {
   const tmp = `${dest}.download`;
   await rimraf(tmp);
   await ensureDir(path.dirname(dest));
-  const res = spawnSync("git", ["clone", "--depth", "1", normalizeThemeRepoUrl(url), tmp], { stdio: "pipe" });
+  let res;
+  if (commit) {
+    await ensureDir(tmp);
+    const init = spawnSync("git", ["init", tmp], { stdio: "pipe" });
+    const fetch = init.status === 0
+      ? spawnSync("git", ["-C", tmp, "fetch", "--depth", "1", normalizeThemeRepoUrl(url), commit], { stdio: "pipe" })
+      : init;
+    res = fetch.status === 0
+      ? spawnSync("git", ["-C", tmp, "checkout", "--detach", "FETCH_HEAD"], { stdio: "pipe" })
+      : fetch;
+  } else {
+    res = spawnSync("git", ["clone", "--depth", "1", normalizeThemeRepoUrl(url), tmp], { stdio: "pipe" });
+  }
   if (res.status !== 0 || !validate(tmp)) {
     await rimraf(tmp);
     throw new ThemeError(
@@ -158,12 +172,16 @@ export async function resolveDeclaredTheme(
   rootDir: string,
   config: UserConfig,
   log?: { info(msg: string): void },
+  locked?: ComponentLockEntry,
 ): Promise<string> {
   const url = declaredThemeUrl(config.themes, name);
   if (!url) throw new ThemeError(
     `theme "${name}" not found and no source declared for it — add themes.${name}: <repo-url> in ngwg.yaml`,
   );
   const local = await declaredThemeLocalDir(name, rootDir, config.themes);
+  if (locked && local) {
+    throw new ThemeError(`theme "${name}" is a local path and cannot use the ngwg.lock entry; remove themes.${name} from ngwg.lock, then rerun ngwg build`);
+  }
   if (local) return local;
   if (isLocalThemeUrl(url)) {
     throw new ThemeError(
@@ -172,11 +190,19 @@ export async function resolveDeclaredTheme(
     );
   }
   const store = themeStoreDir(rootDir, name);
+  if (locked && locked.url !== url) {
+    throw new ThemeError(`theme "${name}" source differs from ngwg.lock; run 'ngwg lock' to update the source entry, then rerun ngwg build`);
+  }
+  if (locked && existsSync(path.join(store, "theme.yaml"))) {
+    const current = spawnSync("git", ["-C", store, "rev-parse", "HEAD"], { encoding: "utf8" });
+    if (current.status === 0 && current.stdout.trim().toLowerCase() === locked.commit) return store;
+  }
   await cloneIntoStore(
     url,
     store,
     (dir) => existsSync(path.join(dir, "theme.yaml")),
     `The fetched repository is not a Ngwg theme (missing theme.yaml). Check themes.${name}.url in ngwg.yaml.`,
+    locked?.commit,
   );
   log?.info(`theme: installed "${name}" → ${store}`);
   return store;

@@ -40,8 +40,12 @@ export {
   mergePluginDeclarations,
   mergeThemeConfig,
   projectPluginConfig,
+  loadNgwgLock,
   ConfigError,
+  LockFileError,
   type NgwgCompatibilityResult,
+  type ComponentLockEntry,
+  type NgwgLock,
   type ResolvedPluginDeclaration,
 } from "./config/index.ts";
 // theme management (store layout + declared-source resolution)

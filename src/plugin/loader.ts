@@ -30,6 +30,7 @@ import {
 } from "./protocol.ts";
 import type { PluginContext, PluginOptions, ThemeConfig, UserConfig } from "../types.ts";
 import type { EventQueue } from "../events/queue.ts";
+import type { ComponentLockEntry, NgwgLock } from "../config/lock.ts";
 
 export interface PluginManifest {
   name: string;
@@ -89,9 +90,11 @@ export async function resolvePluginDir(
   rootDir: string,
   log: Logger,
   pluginScript?: string,
+  locked?: ComponentLockEntry,
 ): Promise<string> {
   const local = localPathFromUrl(url, rootDir);
   if (local) {
+    if (locked) throw new PluginLoadError(`plugin "${key}" is a local path and cannot use its ngwg.lock entry; remove plugins.${key} from ngwg.lock, then rerun ngwg build`);
     if (await exists(local)) {
       trace(`plugin "${key}": resolved to local path ${local}`);
       return local;
@@ -104,9 +107,14 @@ export async function resolvePluginDir(
 
   // Remote URL: managed copy lives in the plugin store.
   const dir = storedPluginDir(rootDir, key);
+  if (locked && locked.url !== url) {
+    throw new PluginLoadError(`plugin "${key}" source differs from ngwg.lock; run 'ngwg lock' to update the source entry, then rerun ngwg build`);
+  }
   if (await exists(path.join(dir, "ngwg-plugin.yaml"))) {
-    trace(`plugin "${key}": resolved from plugin store ${dir}`);
-    return dir;
+    if (!locked || gitHead(dir) === locked.commit) {
+      trace(`plugin "${key}": resolved from plugin store ${dir}`);
+      return dir;
+    }
   }
 
   if (!pluginScript) {
@@ -116,16 +124,23 @@ export async function resolvePluginDir(
     );
   }
   log.warn(`plugin "${key}" (${url}) is not installed yet — fetching via ${pluginScript}`);
-  installPlugin(rootDir, key, url, log, pluginScript);
-  if (await exists(path.join(dir, "ngwg-plugin.yaml"))) return dir;
+  installPlugin(rootDir, key, url, log, pluginScript, locked?.commit);
+  if (await exists(path.join(dir, "ngwg-plugin.yaml")) && (!locked || gitHead(dir) === locked.commit)) return dir;
   throw new PluginLoadError(
     `failed to install plugin "${key}" from ${url}. ` +
       `Try manually: fish ${pluginScript} install ${key} "${url}"`,
   );
 }
 
-function installPlugin(rootDir: string, key: string, url: string, log: Logger, script: string): void {
-  const res = spawnSync("fish", [script, "install", key, url], {
+function gitHead(dir: string): string | undefined {
+  const res = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" });
+  return res.status === 0 ? res.stdout.trim().toLowerCase() : undefined;
+}
+
+function installPlugin(rootDir: string, key: string, url: string, log: Logger, script: string, commit?: string): void {
+  const args = [script, "install", key, url, rootDir];
+  if (commit) args.push(commit);
+  const res = spawnSync("fish", args, {
     cwd: rootDir,
     encoding: "utf8",
   });
@@ -242,6 +257,7 @@ export interface LoadAllOptions {
    * remote plugins during a build
    */
   pluginScript?: string;
+  lock?: NgwgLock;
 }
 
 /** A protocol unit together with the manifest name of the module providing it. */
@@ -297,9 +313,10 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
   const pending: { key: string; url: string; pluginRoot: string; manifest: PluginManifest; result: PluginLoadResult }[] = [];
 
   for (const [key, decl] of Object.entries(declarations)) {
+    const locked = opts.lock?.plugins[key];
     let pluginRoot: string;
     try {
-      pluginRoot = await resolvePluginDir(key, decl.url, rootDir, log, opts.pluginScript);
+      pluginRoot = await resolvePluginDir(key, decl.url, rootDir, log, opts.pluginScript, locked);
     } catch (e) {
       log.error(`plugin "${key}" could not be resolved: ${(e as Error).message}`);
       throw e;
@@ -324,6 +341,9 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
         `plugin "${manifest.name}" is incompatible with Ngwg Core ${CORE_VERSION}: ${compatibility.error ?? `requires ${compatibility.range}`}. ` +
           `Update the plugin's engines.ngwg range or use a compatible plugin version, then rerun ngwg build.`,
       );
+    }
+    if (locked && manifest.version !== locked.version) {
+      throw new PluginLoadError(`plugin "${key}" version does not match ngwg.lock (${manifest.version} != ${locked.version}); regenerate ngwg.lock, then rerun ngwg build`);
     }
 
     const duplicate = pending.find((p) => p.manifest.name === manifest.name);

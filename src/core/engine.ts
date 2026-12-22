@@ -25,6 +25,8 @@ import {
   parseYaml,
   mergeThemeConfig,
   projectPluginConfig,
+  loadNgwgLock,
+  type NgwgLock,
 } from "../config/index.ts";
 import {
   loadAllPlugins,
@@ -221,6 +223,7 @@ export class Engine {
 
     q.on(Steps.CONFIG_LOAD, async () => {
       const config = await loadUserConfig(this.rootDir);
+      this.currentLock = await loadNgwgLock(this.rootDir);
       this.currentConfig = config;
       this._pendingConfigFile = await findConfigFile(this.rootDir);
     });
@@ -261,7 +264,10 @@ export class Engine {
       // in a temp dir before it lands)
       let themeRoot: string;
       const localDecl = await declaredThemeLocalDir(selector, this.rootDir, config.themes);
-      if (localDecl) {
+      const lockedTheme = this.currentLock?.themes[selector];
+      if (lockedTheme) {
+        themeRoot = await resolveDeclaredTheme(selector, this.rootDir, config, this.log, lockedTheme);
+      } else if (localDecl) {
         themeRoot = localDecl;
       } else {
         try {
@@ -279,6 +285,9 @@ export class Engine {
       }
       // pass the declared selector so theme errors show what the user wrote
       const theme = await loadTheme(themeRoot, themeOverrides, selector, this.log);
+      if (lockedTheme && theme.config.version !== lockedTheme.version) {
+        throw new ThemeError(`theme "${selector}" version does not match ngwg.lock (${theme.config.version ?? "unknown"} != ${lockedTheme.version}); regenerate ngwg.lock, then rerun ngwg build`);
+      }
       this.log.info(`theme: ${theme.config.name} (${themeRoot})`);
       this._pendingThemeRoot = themeRoot;
       this._pendingTheme = theme;
@@ -303,6 +312,7 @@ export class Engine {
         makeContext: this.makeContext,
         defaultPlugins: this.opts.defaultPlugins,
         pluginScript: this.opts.pluginScript,
+        lock: this.currentLock,
       });
       // keep the helperMap object identity stable: plugin contexts captured
       // it at creation time, so merge instead of reassigning
@@ -365,6 +375,7 @@ export class Engine {
   }
 
   private currentConfig: UserConfig | null = null;
+  private currentLock: NgwgLock | undefined;
   private configView: { src: UserConfig; view: UserConfig } | null = null;
 
   /**
