@@ -17,14 +17,19 @@ const LIVE_RELOAD_JS = `
 // ngwg live-reload client
 (function () {
   var ws = null;
+  var connectedBefore = false;
   function connect() {
     ws = new WebSocket("ws://" + location.host + "/__ngwg/ws");
+    ws.onopen = function () {
+      if (connectedBefore) location.reload();
+      connectedBefore = true;
+    };
     ws.onmessage = function (e) {
       if (e.data === "reload") location.reload();
     };
     ws.onclose = function () {
-      // server restarted — reload once it is back
-      setTimeout(function () { location.reload(); }, 1200);
+      // A plugin edit restarts the child process; reconnect when it is ready.
+      setTimeout(connect, 500);
     };
   }
   connect();
@@ -66,6 +71,8 @@ export interface DevOptions {
   defaultTheme?: { name: string; dir: string };
   /** CLI-owned plugin-management script — see EngineOptions */
   pluginScript?: string;
+  /** Stop the server and request a process restart after plugin source changes. */
+  onPluginChange?: () => void | Promise<void>;
 }
 
 export interface DevHandle {
@@ -87,6 +94,9 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
 
   let busy = false;
   let rerunPending: ReloadPlan | null = null;
+  let restartPending = false;
+  let stopServer = () => {};
+  let watcher!: Watcher;
 
   const broadcast = (msg: string) => {
     for (const ws of clients) {
@@ -112,13 +122,20 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
     };
   };
 
-  const runAndNotify = async (plan: ReloadPlan, label: string) => {
+  const runAndNotify = async (plan: ReloadPlan, label: string, restartForPlugin = false) => {
     if (busy) {
       rerunPending = mergeReloadPlans(rerunPending, plan);
+      restartPending ||= restartForPlugin;
       return;
     }
     busy = true;
     try {
+      if (restartForPlugin && opts.onPluginChange) {
+        watcher.stop();
+        stopServer();
+        await opts.onPluginChange();
+        return;
+      }
       for (const p of plan.changed) log.debug(`changed: ${p}`);
       log.info(`${label} — rebuilding (reset: ${plan.reset})`);
       await engine.run(plan);
@@ -133,18 +150,20 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
       if (rerunPending) {
         const next = rerunPending;
         rerunPending = null;
-        void runAndNotify(next, "changes (queued)");
+        const restart = restartPending;
+        restartPending = false;
+        void runAndNotify(next, "changes (queued)", restart);
       }
     }
   };
 
-  const watcher = new Watcher(currentRoots(), (changes) => {
+  watcher = new Watcher(currentRoots(), (changes) => {
     const plan = planReload(changes);
     const label =
       plan.reset === "all"
         ? `${changes.length} config/plugin file(s) changed`
         : `${changes.length} file(s) changed`;
-    void runAndNotify(plan, label);
+    void runAndNotify(plan, label, changes.some((change) => change.kind === "plugin"));
   });
   watcher.start();
 
@@ -230,6 +249,7 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
       },
     },
   });
+  stopServer = () => server.stop(true);
 
   log.ok(`dev server running at http://localhost:${server.port} (Ctrl+C to stop)`);
 
@@ -237,7 +257,7 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
     port: server.port,
     stop: async () => {
       watcher.stop();
-      server.stop(true);
+      stopServer();
     },
   };
 }
