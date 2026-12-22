@@ -47,6 +47,7 @@ export function buildRenderTasks(
 ): RenderTask[] {
   const tasks: RenderTask[] = [];
   const claimed = new Set<string>();
+  const generated = new Set<string>();
   const addTask = (task: RenderTask) => {
     // explicit posts/pages win over generated pages (index pagination,
     // archive/tag/category listings) when they target the same URL
@@ -124,12 +125,22 @@ export function buildRenderTasks(
 
   // tag pages: /tags/<slug>/ (raw UTF-8 slug — matches template hrefs)
   for (const [tag, posts] of Object.entries(site.tags)) {
-    addTask(pageTask(`/tags/${slugify(tag)}/`, layouts.tag, pageContext(site, { tag, posts }, helpers, theme.config as Record<string, any>)));
+    const task = pageTask(`/tags/${slugify(tag)}/`, layouts.tag, pageContext(site, { tag, posts }, helpers, theme.config as Record<string, any>));
+    if (generated.has(task.outPath)) {
+      throw new Error(`tag slug collision: "${tag}" maps to an output already claimed by another tag; rename one tag`);
+    }
+    generated.add(task.outPath);
+    addTask(task);
   }
 
   // category pages: /categories/<slug>/
   for (const [cat, posts] of Object.entries(site.categories)) {
-    addTask(pageTask(`/categories/${slugify(cat)}/`, layouts.category, pageContext(site, { category: cat, posts }, helpers, theme.config as Record<string, any>)));
+    const task = pageTask(`/categories/${slugify(cat)}/`, layouts.category, pageContext(site, { category: cat, posts }, helpers, theme.config as Record<string, any>));
+    if (generated.has(task.outPath)) {
+      throw new Error(`category slug collision: "${cat}" maps to an output already claimed by another category; rename one category`);
+    }
+    generated.add(task.outPath);
+    addTask(task);
   }
 
   // theme assets
