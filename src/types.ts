@@ -233,6 +233,8 @@ export interface PluginOptions {
 export interface ThemeConfig {
   name: string;
   version?: string;
+  /** Optional Ngwg Core compatibility range (e.g. ">=0.3.0 <0.4.0"). */
+  engines?: { ngwg?: string; [engine: string]: unknown };
   description?: string;
   /** layout name overrides: page kind -> layout file base name */
   layouts?: Record<string, string>;

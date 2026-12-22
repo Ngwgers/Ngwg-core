@@ -18,7 +18,8 @@ import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { exists, readText } from "../util/fs.ts";
 import { trace } from "../util/log.ts";
-import { parseYaml } from "../config/yaml.ts";
+import { mergePluginDeclarations, parseYaml, checkNgwgCompatibility } from "../config/index.ts";
+import { CORE_VERSION } from "../version.ts";
 import { Logger } from "../util/log.ts";
 import {
   validatePluginModule,
@@ -27,7 +28,7 @@ import {
   type ParserUnitV1,
   type PluginLoadResult,
 } from "./protocol.ts";
-import type { PluginContext, PluginDeclaration, PluginOptions, ThemeConfig, UserConfig } from "../types.ts";
+import type { PluginContext, PluginOptions, ThemeConfig, UserConfig } from "../types.ts";
 import type { EventQueue } from "../events/queue.ts";
 
 export interface PluginManifest {
@@ -35,6 +36,7 @@ export interface PluginManifest {
   version: string;
   entry: string;
   protocols?: string[];
+  engines?: { ngwg?: string; [engine: string]: unknown };
 }
 
 export interface LoadedPlugin {
@@ -150,7 +152,7 @@ export async function readManifest(pluginRoot: string): Promise<PluginManifest> 
       throw new PluginLoadError(`manifest ${manifestPath} is missing required field "${field}"`);
     }
   }
-  return { name: raw.name, version: raw.version, entry: raw.entry, protocols: raw.protocols };
+  return { name: raw.name, version: raw.version, entry: raw.entry, protocols: raw.protocols, engines: raw.engines };
 }
 
 /** Import a plugin entry and validate which protocols it implements. */
@@ -271,44 +273,7 @@ export interface LoadAllResult {
  */
 export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResult> {
   const { rootDir, config, themeConfig, log, queue } = opts;
-
-  const asDeclaration = (v: string | PluginDeclaration | null | undefined): { url?: string; option?: Record<string, any> } => {
-    const raw = typeof v === "string" ? v : (v as PluginDeclaration | null | undefined)?.url;
-    return {
-      url: typeof raw === "string" && raw.trim() ? raw.trim() : undefined,
-      option: typeof v === "object" && v !== null ? (v as PluginDeclaration).option : undefined,
-    };
-  };
-
-  // merge declarations. Order matters: it decides the claim priority of
-  // parser/deployer units. User config first, then theme required (user wins
-  // value conflicts), then caller defaults — i.e. 用户声明 → 主题声明 → must-load
-  // 兜底; within a plugin, units keep their own array order.
-  const declarations: Record<string, { url: string; option?: Record<string, any> }> = {};
-  for (const [k, v] of Object.entries(config.plugins ?? {})) {
-    const d = asDeclaration(v);
-    if (d.url) {
-      declarations[k] = { url: d.url, option: d.option };
-      continue;
-    }
-    // url-less declaration of an injected default plugin (files/feature):
-    // fall back to the official source, keeping any declared options
-    const fallback = opts.defaultPlugins?.[k];
-    if (!fallback) {
-      throw new PluginLoadError(
-        `plugin "${k}" has no source URL. Declare plugins.${k}: <url-or-path> or { url, option } in ngwg.yaml.`,
-      );
-    }
-    declarations[k] = { url: fallback, option: d.option };
-  }
-  for (const [k, v] of Object.entries(themeConfig?.plugins?.required ?? {})) {
-    if (typeof v !== "string") throw new PluginLoadError(`theme config: plugin "${k}" needs a URL string`);
-    if (!declarations[k]) declarations[k] = { url: v };
-  }
-  // caller defaults last: they only fill keys nobody declared explicitly
-  for (const [k, v] of Object.entries(opts.defaultPlugins ?? {})) {
-    if (!declarations[k]) declarations[k] = { url: v };
-  }
+  const declarations = mergePluginDeclarations(config, themeConfig, opts.defaultPlugins);
 
   // optional theme plugins: never fetched, only hinted — and only when the
   // user (or theme required section) did not already declare them
@@ -346,6 +311,19 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
     } catch (e) {
       log.error(`plugin "${key}" failed to load: ${(e as Error).message}`);
       throw e;
+    }
+
+    const compatibility = checkNgwgCompatibility(manifest.engines);
+    if (!compatibility.declared) {
+      log.warn(
+        `plugin "${manifest.name}" does not declare engines.ngwg in ngwg-plugin.yaml; ` +
+          `compatibility cannot be checked during the transition. Add engines.ngwg: ">=${CORE_VERSION} <0.4.0" and rerun ngwg build.`,
+      );
+    } else if (!compatibility.compatible) {
+      throw new PluginLoadError(
+        `plugin "${manifest.name}" is incompatible with Ngwg Core ${CORE_VERSION}: ${compatibility.error ?? `requires ${compatibility.range}`}. ` +
+          `Update the plugin's engines.ngwg range or use a compatible plugin version, then rerun ngwg build.`,
+      );
     }
 
     const duplicate = pending.find((p) => p.manifest.name === manifest.name);

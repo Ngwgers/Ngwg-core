@@ -17,10 +17,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync, renameSync } from "node:fs";
 import { ensureDir, exists, isDir, readBytes, readText, rimraf, walkFiles } from "../util/fs.ts";
 import { trace } from "../util/log.ts";
-import { loadThemeConfig } from "../config/loader.ts";
-import { parseYaml } from "../config/yaml.ts";
+import { loadThemeConfig, mergeThemeConfig, parseYaml, checkNgwgCompatibility } from "../config/index.ts";
+import { CORE_VERSION } from "../version.ts";
 import { normalizeLanguage } from "./i18n.ts";
-import type { ThemeConfig, ThemeDeclaration, ThemeObject, UserConfig } from "../types.ts";
+import type { ThemeDeclaration, ThemeObject, UserConfig } from "../types.ts";
+
+// Retain the existing module-level export while the public configuration
+// service owns the implementation.
+export { mergeThemeConfig } from "../config/index.ts";
 
 export class ThemeError extends Error {}
 
@@ -189,30 +193,26 @@ const DEFAULT_LAYOUTS: Record<string, string> = {
   notFound: "404",
 };
 
-/**
- * Deep-merge user overrides onto the theme's own config. Plain objects are
- * merged key-by-key (so `layouts` and `plugins.required` overrides add to
- * the theme's own entries); everything else (scalars, arrays) replaces.
- */
-export function mergeThemeConfig(base: ThemeConfig, overrides: Record<string, any>): ThemeConfig {
-  const out: Record<string, any> = { ...base };
-  for (const [k, v] of Object.entries(overrides)) {
-    const cur = out[k];
-    out[k] =
-      v && typeof v === "object" && !Array.isArray(v) && cur && typeof cur === "object" && !Array.isArray(cur)
-        ? mergeThemeConfig(cur as ThemeConfig, v as Record<string, any>)
-        : v;
-  }
-  return out as ThemeConfig;
-}
-
 export async function loadTheme(
   themeRoot: string,
   overrides?: Record<string, any>,
   declared?: string,
-  log?: { info(msg: string): void },
+  log?: { info(msg: string): void; warn?(msg: string): void },
 ): Promise<ThemeObject> {
-  const config = mergeThemeConfig(await loadThemeConfig(themeRoot), overrides ?? {});
+  const themeManifest = await loadThemeConfig(themeRoot);
+  const compatibility = checkNgwgCompatibility(themeManifest.engines);
+  if (!compatibility.declared) {
+    log?.warn?.(
+      `theme "${themeManifest.name ?? declared ?? themeRoot}" does not declare engines.ngwg in theme.yaml; ` +
+        `compatibility cannot be checked during the transition. Add engines.ngwg: ">=${CORE_VERSION} <0.4.0" and rerun ngwg build.`,
+    );
+  } else if (!compatibility.compatible) {
+    throw new ThemeError(
+      `theme "${themeManifest.name ?? declared ?? themeRoot}" is incompatible with Ngwg Core ${CORE_VERSION}: ${compatibility.error ?? `requires ${compatibility.range}`}. ` +
+        `Update the theme's engines.ngwg range or use a compatible theme version, then rerun ngwg build.`,
+    );
+  }
+  const config = mergeThemeConfig(themeManifest, overrides ?? {});
   if (!config.name) throw new ThemeError(`theme.yaml at ${themeRoot} is missing required field "name"`);
   // errors mention both names: the theme's own name may differ from what the
   // user declared in ngwg.yaml (a name or a path) — searching for the

@@ -30,14 +30,20 @@ export type {
 } from "./plugin/protocol.ts";
 export { loadAllPlugins, readManifest, resolvePluginDir, pluginStoreDir, PluginLoadError, type LoadedUnit } from "./plugin/loader.ts";
 export { Engine, CORE_VERSION, RunInterrupted } from "./core/engine.ts";
-export { parseYaml } from "./config/yaml.ts";
 export {
+  checkNgwgCompatibility,
+  parseYaml,
   loadUserConfig,
   loadThemeConfig,
   validateUserConfig,
   findConfigFile,
+  mergePluginDeclarations,
+  mergeThemeConfig,
+  projectPluginConfig,
   ConfigError,
-} from "./config/loader.ts";
+  type NgwgCompatibilityResult,
+  type ResolvedPluginDeclaration,
+} from "./config/index.ts";
 // theme management (store layout + declared-source resolution)
 // used by the CLI's update/install commands through this public surface only
 export {

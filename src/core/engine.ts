@@ -22,21 +22,24 @@ import {
   validateUserConfig,
   findConfigFile,
   ConfigError,
-} from "../config/loader.ts";
-import { parseYaml } from "../config/yaml.ts";
+  parseYaml,
+  mergeThemeConfig,
+  projectPluginConfig,
+} from "../config/index.ts";
 import {
   loadAllPlugins,
   type LoadAllResult,
   type LoadedUnit,
 } from "../plugin/loader.ts";
 import { deployerClaims, matchExtensions, type DeployerUnitV1, type ParserUnitV1 } from "../plugin/protocol.ts";
-import { loadTheme, resolveThemeDir, resolveDeclaredTheme, declaredThemeLocalDir, declaredThemeOptions, mergeThemeConfig, ThemeError } from "./theme.ts";
+import { loadTheme, resolveThemeDir, resolveDeclaredTheme, declaredThemeLocalDir, declaredThemeOptions, ThemeError } from "./theme.ts";
 import { normalizeLanguage } from "./i18n.ts";
+import { CORE_VERSION } from "../version.ts";
 import { buildSiteData } from "./data.ts";
 import { buildRenderTasks } from "./tasks.ts";
 import type { DeployEnv, PluginContext, PluginOptions, RenderTask, SiteData, SourceObject, ThemeObject, UserConfig } from "../types.ts";
 
-export const CORE_VERSION = "0.3.0";
+export { CORE_VERSION } from "../version.ts";
 
 export class RunInterrupted extends Error {
   constructor() {
@@ -373,16 +376,9 @@ export class Engine {
     const cfg = this.currentConfig;
     if (!cfg) return cfg!;
     if (this.configView?.src === cfg) return this.configView.view;
-    const view = { ...cfg } as Record<string, any>;
-    if (view.plugins && typeof view.plugins === "object") {
-      const plugins: Record<string, any> = {};
-      for (const [k, v] of Object.entries(view.plugins)) {
-        plugins[k] = typeof v === "string" ? v : { url: (v as any)?.url };
-      }
-      view.plugins = plugins;
-    }
-    this.configView = { src: cfg, view: view as UserConfig };
-    return view as UserConfig;
+    const view = projectPluginConfig(cfg);
+    this.configView = { src: cfg, view };
+    return view;
   }
   private _pendingConfigFile: string | null = null;
   private _pendingThemeRoot: string | null = null;
