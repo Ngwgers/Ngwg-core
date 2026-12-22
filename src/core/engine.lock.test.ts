@@ -43,8 +43,6 @@ test("build reads ngwg.lock without rewriting it and checks component versions",
     await writeFile(path.join(root, "ngwg.yaml"), [
       "title: Lock fixture",
       "theme: locked",
-      "themes:",
-      "  locked: https://example.test/theme.git",
       "plugins:",
       "  probe: https://example.test/probe.git",
       "source_dir: source",

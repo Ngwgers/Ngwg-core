@@ -174,7 +174,10 @@ export async function resolveDeclaredTheme(
   log?: { info(msg: string): void },
   locked?: ComponentLockEntry,
 ): Promise<string> {
-  const url = declaredThemeUrl(config.themes, name);
+  const declaredUrl = declaredThemeUrl(config.themes, name);
+  // A bare theme name can be pinned from the Git origin of its managed copy.
+  // In that case the lock entry is the source declaration for this build.
+  const url = declaredUrl ?? locked?.url;
   if (!url) throw new ThemeError(
     `theme "${name}" not found and no source declared for it — add themes.${name}: <repo-url> in ngwg.yaml`,
   );
@@ -190,7 +193,7 @@ export async function resolveDeclaredTheme(
     );
   }
   const store = themeStoreDir(rootDir, name);
-  if (locked && locked.url !== url) {
+  if (locked && declaredUrl && locked.url !== declaredUrl) {
     throw new ThemeError(`theme "${name}" source differs from ngwg.lock; run 'ngwg lock' to update the source entry, then rerun ngwg build`);
   }
   if (locked && existsSync(path.join(store, "theme.yaml"))) {
