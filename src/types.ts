@@ -116,6 +116,8 @@ export interface DeployEnv {
   /** helper functions exposed by ngwg-helper-v1 plugins */
   helpers: Record<string, (...args: any[]) => any>;
   site: SiteData;
+  /** maximum number of concurrent asynchronous tasks available to a deployer */
+  concurrency: number;
   /**
    * deployment language, normalized to lang_REGION ("zh_CN") — taken from
    * `language` in ngwg.yaml or the $NGWG_LANG environment variable;
@@ -178,6 +180,8 @@ export interface UserConfig {
    * weak-network reachability; 0 or negative disables it (default)
    */
   dev_speed?: number;
+  /** shared maximum number of concurrent parse and deploy tasks (default 8) */
+  concurrency?: number;
 }
 
 /**

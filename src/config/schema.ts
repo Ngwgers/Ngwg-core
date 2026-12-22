@@ -145,6 +145,15 @@ export function createUserConfigSchema(
         message: '"dev_port" must be a port number (CLI --port wins over it)',
       },
 
+      concurrency: {
+        type: "custom",
+        validate(value, ctx) {
+          if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+            ctx.report('"concurrency" must be a positive integer task limit');
+          }
+        },
+      },
+
       plugins: {
         type: "record",
         message: '"plugins" must be a map of { name: url-or-declaration }',

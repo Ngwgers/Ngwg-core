@@ -229,6 +229,9 @@ export class Engine {
       // keys with an injected default source (files/feature) may omit the URL
       const fallbackKeys = new Set(Object.keys(this.opts.defaultPlugins ?? {}));
       const errors = validateUserConfig(this.currentConfig!, this._pendingConfigFile!, fallbackKeys);
+      if (this.opts.concurrency !== undefined && (!Number.isSafeInteger(this.opts.concurrency) || this.opts.concurrency < 1)) {
+        errors.push(`${this._pendingConfigFile!}: EngineOptions.concurrency must be a positive integer task limit`);
+      }
       if (errors.length > 0) {
         throw new ConfigError("invalid configuration:\n  " + errors.join("\n  "));
       }
@@ -434,7 +437,7 @@ export class Engine {
     // copy of the same file, whichever pool worker finished first
     const staged = new Map<string, SourceObject>();
     const walked = new Map<string, SourceObject>();
-    const pool = new Pool(this.opts.concurrency ?? 8);
+    const pool = new Pool(this.taskConcurrency());
     this.parsePool = pool;
     try {
       await pool.run(files, async (rel) => {
@@ -510,7 +513,7 @@ export class Engine {
       this.state.sources.delete(owner);
     }
 
-    const pool = new Pool(this.opts.concurrency ?? 8);
+    const pool = new Pool(this.taskConcurrency());
     this.parsePool = pool;
     try {
       await pool.run([...reparse], async (owner) => {
@@ -532,6 +535,14 @@ export class Engine {
     let ctx = this.pluginContexts.get("__core__");
     if (!ctx) ctx = this.makeContext("__core__", false);
     return ctx;
+  }
+
+  private taskConcurrency(): number {
+    const concurrency = this.opts.concurrency ?? this.currentConfig?.concurrency ?? this.state?.config.concurrency ?? 8;
+    if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+      throw new ConfigError('"concurrency" must be a positive integer task limit');
+    }
+    return concurrency;
   }
 
   private assetObject(sourceDir: string, abs: string, rel: string): SourceObject {
@@ -618,6 +629,7 @@ export class Engine {
       helpers: this.helperMap,
       site: st.data,
       language,
+      concurrency: this.taskConcurrency(),
     };
 
     await rimraf(publicDir);

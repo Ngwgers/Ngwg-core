@@ -57,6 +57,7 @@ const MIME: Record<string, string> = {
 export interface DevOptions {
   rootDir: string;
   port?: number;
+  concurrency?: number;
   log?: Logger;
   /** include draft and future-scheduled posts in generated site data */
   includeDrafts?: boolean;
@@ -89,6 +90,7 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
     defaultPlugins: opts.defaultPlugins,
     defaultTheme: opts.defaultTheme,
     pluginScript: opts.pluginScript,
+    concurrency: opts.concurrency,
   });
   const clients = new Set<any>();
 

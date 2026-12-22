@@ -29,7 +29,7 @@ export type {
   ProtocolUnit,
 } from "./plugin/protocol.ts";
 export { loadAllPlugins, readManifest, resolvePluginDir, pluginStoreDir, PluginLoadError, type LoadedUnit } from "./plugin/loader.ts";
-export { Engine, CORE_VERSION, RunInterrupted } from "./core/engine.ts";
+export { Engine, CORE_VERSION, RunInterrupted, type EngineOptions } from "./core/engine.ts";
 export {
   checkNgwgCompatibility,
   parseYaml,
