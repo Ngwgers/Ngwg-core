@@ -419,6 +419,7 @@ export class Engine {
     sourceDir: string,
     parsers: LoadedUnit<ParserUnitV1>[],
   ): Promise<Map<string, SourceObject>> {
+    const token = this.runToken;
     const sources = new Map<string, SourceObject>();
     this.derivedByOwner.clear();
     if (!(await isDir(sourceDir))) {
@@ -442,6 +443,7 @@ export class Engine {
         if (entry) {
           const result = await entry.unit.parseFile(this.pluginContexts.get(entry.plugin) ?? this.systemContext(), abs, await readBytes(abs));
           const objs = (Array.isArray(result) ? result : [result]).filter((o): o is SourceObject => o != null);
+          if (token !== this.runToken) throw new RunInterrupted();
           for (const obj of objs) staged.set(obj.path, obj);
           this.derivedByOwner.set(abs, objs.map((o) => o.path));
           this.log.debug(`parse ${rel} via ${entry.unit.name} (${objs.length} object(s))`);
@@ -461,6 +463,7 @@ export class Engine {
 
   private async reparseSources(sourceDir: string, parsers: LoadedUnit<ParserUnitV1>[], changed: string[]) {
     if (!this.state) return;
+    const token = this.runToken;
     // reverse index: derived object path -> the source files that produced it
     const ownersOf = new Map<string, string[]>();
     for (const [owner, keys] of this.derivedByOwner) {
@@ -515,6 +518,7 @@ export class Engine {
         if (!entry) return;
         const result = await entry.unit.parseFile(this.pluginContexts.get(entry.plugin) ?? this.systemContext(), owner, await readBytes(owner));
         const objs = (Array.isArray(result) ? result : [result]).filter((o): o is SourceObject => o != null);
+        if (token !== this.runToken) throw new RunInterrupted();
         for (const obj of objs) this.state!.sources.set(obj.path, obj);
         this.derivedByOwner.set(owner, objs.map((o) => o.path));
       });
