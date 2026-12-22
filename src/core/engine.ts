@@ -15,7 +15,7 @@ import * as path from "node:path";
 import { realpath } from "node:fs/promises";
 import { EventQueue, Steps, ALL_STEPS, isReservedStep, ReservedStepDenied } from "../events/queue.ts";
 import { Logger } from "../util/log.ts";
-import { ensureDir, exists, extOf, isDir, readBytes, rimraf, walkFiles } from "../util/fs.ts";
+import { exists, extOf, isDir, readBytes, walkFiles } from "../util/fs.ts";
 import { Pool, PoolAborted } from "../util/pool.ts";
 import {
   loadUserConfig,
@@ -39,6 +39,7 @@ import { normalizeLanguage } from "./i18n.ts";
 import { CORE_VERSION } from "../version.ts";
 import { buildSiteData } from "./data.ts";
 import { buildRenderTasks } from "./tasks.ts";
+import { beginOutputTransaction } from "./output.ts";
 import type { DeployEnv, PluginContext, PluginOptions, RenderTask, SiteData, SourceObject, ThemeObject, UserConfig } from "../types.ts";
 
 export { CORE_VERSION } from "../version.ts";
@@ -626,72 +627,82 @@ export class Engine {
       }
     }
 
-    const tasks = buildRenderTasks(st.data, st.theme, [...st.sources.values()].filter((s) => s.kind === "asset"), publicDir, this.helperMap);
-    // deployment language: user config wins over the $NGWG_LANG environment
-    // variable; absent both, the deployer falls back to the theme's own
-    // default_language. Normalized to lang_REGION ("zh_CN").
-    const rawLanguage = st.config.language ?? process.env.NGWG_LANG;
-    const language = normalizeLanguage(rawLanguage) || undefined;
-    if (language) this.log.info(`language: ${language}`);
-    const env: DeployEnv = {
-      rootDir: this.rootDir,
-      publicDir,
-      theme: st.theme,
-      helpers: this.helperMap,
-      site: st.data,
-      language,
-      concurrency: this.taskConcurrency(),
-    };
+    const transaction = await beginOutputTransaction(publicDir);
+    try {
+      const tasks = buildRenderTasks(
+        st.data,
+        st.theme,
+        [...st.sources.values()].filter((s) => s.kind === "asset"),
+        transaction.stagingDir,
+        this.helperMap,
+      );
+      // deployment language: user config wins over the $NGWG_LANG environment
+      // variable; absent both, the deployer falls back to the theme's own
+      // default_language. Normalized to lang_REGION ("zh_CN").
+      const rawLanguage = st.config.language ?? process.env.NGWG_LANG;
+      const language = normalizeLanguage(rawLanguage) || undefined;
+      if (language) this.log.info(`language: ${language}`);
+      const env: DeployEnv = {
+        rootDir: this.rootDir,
+        publicDir: transaction.stagingDir,
+        theme: st.theme,
+        helpers: this.helperMap,
+        site: st.data,
+        language,
+        concurrency: this.taskConcurrency(),
+      };
 
-    await rimraf(publicDir);
-    await ensureDir(publicDir);
+      // Partition tasks among deployer units in claim order (user config →
+      // theme required → must-load fallback, flattened per-plugin unit order):
+      // regular units match by declared types/extensions, and page tasks may be
+      // further narrowed by the layout's source suffix (templateExtensions);
+      // fallback units get whatever nobody claimed, after every regular unit had
+      // its chance.
+      const deployers = st.plugins.deployers;
+      const withIndex = deployers.map((d, i) => ({ d, i }));
+      const order = [...withIndex.filter((e) => !e.d.unit.fallback), ...withIndex.filter((e) => e.d.unit.fallback)];
+      const claimed: RenderTask[][] = deployers.map(() => []);
+      const orphans: RenderTask[] = [];
+      for (const task of tasks) {
+        const kind: "page" | "asset" = task.copy ? "asset" : "page";
+        const ext = path.extname(task.outPath).toLowerCase();
+        const idx = order.find(({ d }) => deployerClaims(d.unit, kind, ext, task.templateExt));
+        if (idx === undefined) orphans.push(task);
+        else claimed[idx.i].push(task);
+      }
+      if (orphans.length > 0) {
+        const sample = orphans[0];
+        const covered = deployers
+          .map((d) => `${d.unit.name} (${[...(d.unit.types ?? []), ...(d.unit.extensions ?? []), ...(d.unit.templateExtensions ?? [])].join(", ")})`)
+          .join("; ");
+        const msg =
+          `${orphans.length} render task(s) match no deployer, e.g. "${path.relative(transaction.stagingDir, sample.outPath)}" ` +
+          `(kind: ${sample.copy ? "asset" : "page"}). Deployers loaded: ${covered || "none"}. ` +
+          `Install a plugin providing ngwg-deployer-v1 that covers them, or extend the match of an existing deployer.`;
+        this.log.error(msg);
+        throw new Error(msg);
+      }
 
-    // Partition tasks among deployer units in claim order (user config →
-    // theme required → must-load fallback, flattened per-plugin unit order):
-    // regular units match by declared types/extensions, and page tasks may be
-    // further narrowed by the layout's source suffix (templateExtensions);
-    // fallback units get whatever nobody claimed, after every regular unit had
-    // its chance.
-    const deployers = st.plugins.deployers;
-    const withIndex = deployers.map((d, i) => ({ d, i }));
-    const order = [...withIndex.filter((e) => !e.d.unit.fallback), ...withIndex.filter((e) => e.d.unit.fallback)];
-    const claimed: RenderTask[][] = deployers.map(() => []);
-    const orphans: RenderTask[] = [];
-    for (const task of tasks) {
-      const kind: "page" | "asset" = task.copy ? "asset" : "page";
-      const ext = path.extname(task.outPath).toLowerCase();
-      const idx = order.find(({ d }) => deployerClaims(d.unit, kind, ext, task.templateExt));
-      if (idx === undefined) orphans.push(task);
-      else claimed[idx.i].push(task);
-    }
-    if (orphans.length > 0) {
-      const sample = orphans[0];
-      const covered = deployers
-        .map((d) => `${d.unit.name} (${[...(d.unit.types ?? []), ...(d.unit.extensions ?? []), ...(d.unit.templateExtensions ?? [])].join(", ")})`)
-        .join("; ");
-      const msg =
-        `${orphans.length} render task(s) match no deployer, e.g. "${path.relative(publicDir, sample.outPath)}" ` +
-        `(kind: ${sample.copy ? "asset" : "page"}). Deployers loaded: ${covered || "none"}. ` +
-        `Install a plugin providing ngwg-deployer-v1 that covers them, or extend the match of an existing deployer.`;
-      this.log.error(msg);
-      throw new Error(msg);
-    }
+      for (let i = 0; i < deployers.length; i++) {
+        const d = deployers[i];
+        const ctx = this.pluginContexts.get(d.plugin) ?? this.systemContext();
+        this.log.debug(`deploy ${claimed[i].length} task(s) via deployer "${d.unit.name}"`);
+        await d.unit.deploy(ctx, env, claimed[i]);
+      }
 
-    for (let i = 0; i < deployers.length; i++) {
-      const d = deployers[i];
-      const ctx = this.pluginContexts.get(d.plugin) ?? this.systemContext();
-      this.log.debug(`deploy ${claimed[i].length} task(s) via deployer "${d.unit.name}"`);
-      await d.unit.deploy(ctx, env, claimed[i]);
+      // helper plugins may generate extra artifacts into public/ (sitemap,
+      // rss, …) once the pages are in place — protocol subset, fully optional
+      for (const helper of st.plugins.helpers) {
+        if (!helper.unit.afterDeploy) continue;
+        this.log.debug(`afterDeploy via helper "${helper.unit.name}"`);
+        const hctx = this.pluginContexts.get(helper.plugin) ?? this.systemContext();
+        await helper.unit.afterDeploy(hctx, env);
+      }
+      await transaction.publish();
+      this.log.info(`deployed ${tasks.length} file(s) → ${publicDir}`);
+    } catch (error) {
+      await transaction.abort();
+      throw error;
     }
-
-    // helper plugins may generate extra artifacts into public/ (sitemap,
-    // rss, …) once the pages are in place — protocol subset, fully optional
-    for (const helper of st.plugins.helpers) {
-      if (!helper.unit.afterDeploy) continue;
-      this.log.debug(`afterDeploy via helper "${helper.unit.name}"`);
-      const hctx = this.pluginContexts.get(helper.plugin) ?? this.systemContext();
-      await helper.unit.afterDeploy(hctx, env);
-    }
-    this.log.info(`deployed ${tasks.length} file(s) → ${publicDir}`);
   }
 }
