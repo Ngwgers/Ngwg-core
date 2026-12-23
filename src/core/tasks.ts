@@ -158,10 +158,18 @@ export function buildRenderTasks(
   // source assets (any non-parsed file, e.g. images, robots.txt, extra css).
   // Objects with a url (e.g. images a parser extracted into a unified
   // location) deploy there; plain assets mirror the source tree.
+  const derivedAssetContent = new Map<string, Uint8Array>();
   for (const asset of sourceAssets) {
+    const output = safeJoin(publicDir, asset.url || asset.relPath);
+    const content = asset.raw ?? new Uint8Array();
+    const previous = derivedAssetContent.get(output);
+    if (previous && previous.length === content.length && previous.every((byte, index) => byte === content[index])) {
+      continue;
+    }
+    if (asset.url && !previous) derivedAssetContent.set(output, content);
     tasks.push({
-      outPath: safeJoin(publicDir, asset.url || asset.relPath),
-      copy: { content: asset.raw ?? new Uint8Array() },
+      outPath: output,
+      copy: { content },
     });
   }
 

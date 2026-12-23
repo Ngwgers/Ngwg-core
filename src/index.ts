@@ -48,8 +48,7 @@ export {
   type NgwgLock,
   type ResolvedPluginDeclaration,
 } from "./config/index.ts";
-// theme management (store layout + declared-source resolution)
-// used by the CLI's update/install commands through this public surface only
+// theme lookup, configuration merge, and managed-store paths
 export {
   resolveThemeDir,
   loadTheme,
@@ -60,7 +59,6 @@ export {
   declaredThemeOptions,
   isLocalThemeUrl,
   resolveDeclaredTheme,
-  cloneIntoStore,
   normalizeThemeRepoUrl,
 } from "./core/theme.ts";
 export { buildSiteData, parseDate } from "./core/data.ts";

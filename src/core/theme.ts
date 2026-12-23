@@ -14,8 +14,8 @@
 
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
-import { existsSync, renameSync } from "node:fs";
-import { ensureDir, exists, isDir, readBytes, readText, rimraf, walkFiles } from "../util/fs.ts";
+import { existsSync } from "node:fs";
+import { exists, isDir, readBytes, readText, walkFiles } from "../util/fs.ts";
 import { trace } from "../util/log.ts";
 import { loadThemeConfig, mergeThemeConfig, parseYaml, checkNgwgCompatibility } from "../config/index.ts";
 import { CORE_VERSION } from "../version.ts";
@@ -123,55 +123,15 @@ export function themeStoreDir(rootDir: string, name: string): string {
 }
 
 /**
- * git clone --depth 1 into a temp dir, validate, then move into place — a
- * failed fetch never leaves a broken or half-installed store copy behind
- * (an existing invalid copy at dest is replaced; a valid one is kept).
- */
-export async function cloneIntoStore(
-  url: string,
-  dest: string,
-  validate: (dir: string) => boolean,
-  failHint: string,
-  commit?: string,
-): Promise<void> {
-  const tmp = `${dest}.download`;
-  await rimraf(tmp);
-  await ensureDir(path.dirname(dest));
-  let res;
-  if (commit) {
-    await ensureDir(tmp);
-    const init = spawnSync("git", ["init", tmp], { stdio: "pipe" });
-    const fetch = init.status === 0
-      ? spawnSync("git", ["-C", tmp, "fetch", "--depth", "1", normalizeThemeRepoUrl(url), commit], { stdio: "pipe" })
-      : init;
-    res = fetch.status === 0
-      ? spawnSync("git", ["-C", tmp, "checkout", "--detach", "FETCH_HEAD"], { stdio: "pipe" })
-      : fetch;
-  } else {
-    res = spawnSync("git", ["clone", "--depth", "1", normalizeThemeRepoUrl(url), tmp], { stdio: "pipe" });
-  }
-  if (res.status !== 0 || !validate(tmp)) {
-    await rimraf(tmp);
-    throw new ThemeError(
-      `could not fetch theme from ${normalizeThemeRepoUrl(url)} into ${dest}:\n${res.stderr?.toString() || ""}${failHint}`,
-    );
-  }
-  if (existsSync(dest)) await rimraf(dest);
-  renameSync(tmp, dest);
-}
-
-/**
  * Resolve a declared theme source: a local path is used directly (live, no
- * store copy); a remote URL is cloned into the project store
- * (<root>/.ngwg/themes/<name>). Throws a ThemeError when the name has no
- * `themes.<name>` declaration — the caller is expected to have tried
- * resolveThemeDir first.
+ * store copy); a remote URL must already exist in the CLI-managed theme store.
+ * Throws a ThemeError when the source is unknown or the store copy is missing.
  */
 export async function resolveDeclaredTheme(
   name: string,
   rootDir: string,
   config: UserConfig,
-  log?: { info(msg: string): void },
+  _log?: { info(msg: string): void },
   locked?: ComponentLockEntry,
 ): Promise<string> {
   const declaredUrl = declaredThemeUrl(config.themes, name);
@@ -196,18 +156,20 @@ export async function resolveDeclaredTheme(
   if (locked && declaredUrl && locked.url !== declaredUrl) {
     throw new ThemeError(`theme "${name}" source differs from ngwg.lock; run 'ngwg lock' to update the source entry, then rerun ngwg build`);
   }
-  if (locked && existsSync(path.join(store, "theme.yaml"))) {
-    const current = spawnSync("git", ["-C", store, "rev-parse", "HEAD"], { encoding: "utf8" });
-    if (current.status === 0 && current.stdout.trim().toLowerCase() === locked.commit) return store;
+  if (!existsSync(path.join(store, "theme.yaml"))) {
+    throw new ThemeError(
+      `theme "${name}" from ${normalizeThemeRepoUrl(url)} is not installed at ${store}. ` +
+        `Run \`ngwg install\`, then rerun \`ngwg build\`.`,
+    );
   }
-  await cloneIntoStore(
-    url,
-    store,
-    (dir) => existsSync(path.join(dir, "theme.yaml")),
-    `The fetched repository is not a Ngwg theme (missing theme.yaml). Check themes.${name}.url in ngwg.yaml.`,
-    locked?.commit,
-  );
-  log?.info(`theme: installed "${name}" → ${store}`);
+  if (locked) {
+    const current = spawnSync("git", ["-C", store, "rev-parse", "HEAD"], { encoding: "utf8" });
+    if (current.status !== 0 || current.stdout.trim().toLowerCase() !== locked.commit) {
+      throw new ThemeError(
+        `theme "${name}" does not match ngwg.lock at ${store}; run \`ngwg install\` or \`ngwg update theme ${name}\`, then rerun \`ngwg build\`.`,
+      );
+    }
+  }
   return store;
 }
 

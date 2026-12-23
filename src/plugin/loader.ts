@@ -298,7 +298,7 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
     if (declarations[k]) continue;
     const dir = localPathFromUrl(url, rootDir) ?? storedPluginDir(rootDir, k);
     if (!(await exists(dir))) {
-      log.warn(`安装这些插件可能获得更好体验: theme optional plugin "${k}" (${url}) — run \`ngwg plugin install ${k} "${url}"\``);
+      log.info(`theme optional plugin "${k}" is available at ${url} — enable it with \`plugins: { ${k}: {} }\``);
     }
   }
 

@@ -179,8 +179,11 @@ export function createUserConfigSchema(
                   fields: {
                     url: {
                       type: "string",
-                      required: !hasDefault,
-                      nonEmpty: !hasDefault,
+                      // A URL-less object declaration may inherit a source
+                      // from the selected theme's required/optional plugins.
+                      // Source resolution rejects it later when no source exists.
+                      required: false,
+                      nonEmpty: false,
                       message: (p) => `${p} must be a URL or path string`,
                     },
                     option: {

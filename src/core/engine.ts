@@ -258,11 +258,8 @@ export class Engine {
         themeOverrides = config.theme[keys[0]];
         this.log.debug(`theme overrides applied for "${selector}": ${Object.keys(themeOverrides).join(", ")}`);
       }
-      // resolve the theme directory. A local-path declaration is used
-      // directly (live checkout, never shadowed by a store copy); a bare
-      // name with a remote `themes.<name>` declaration is auto-installed
-      // into <root>/.ngwg/themes/<name> on first use (git clone, validated
-      // in a temp dir before it lands)
+      // Resolve local theme declarations directly. Remote themes must already
+      // be installed in the CLI-managed store before Core starts the build.
       let themeRoot: string;
       const localDecl = await declaredThemeLocalDir(selector, this.rootDir, config.themes);
       const lockedTheme = this.currentLock?.themes[selector];

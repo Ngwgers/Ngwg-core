@@ -150,10 +150,9 @@ export interface UserConfig {
    */
   theme: string | Record<string, Record<string, any>>;
   /**
-   * theme sources: name → repo URL (or { url, options }). A bare `theme`
-   * name that matches a declaration is auto-installed into
-   * `<root>/.ngwg/themes/<name>` on first use; `options` are deep-merged
-   * onto the theme's own config whenever that theme is selected.
+   * theme sources: name → repo URL (or { url, options }). Remote themes must
+   * be installed into `<root>/.ngwg/themes/<name>` by the CLI before use;
+   * `options` are deep-merged onto theme config whenever that theme is selected.
    */
   themes?: Record<string, string | ThemeDeclaration>;
   source_dir?: string;

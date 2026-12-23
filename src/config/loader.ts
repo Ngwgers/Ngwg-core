@@ -130,8 +130,9 @@ export interface ResolvedPluginDeclaration {
 
 /**
  * Merge plugin sources by the public precedence rule: user declarations,
- * theme-required declarations, then caller-provided defaults. User options
- * are preserved for the option protocol and never merged into theme entries.
+ * theme-required declarations, then caller-provided defaults. URL-less user
+ * declarations may inherit a matching required or optional theme source.
+ * User options are preserved for the option protocol.
  */
 export function mergePluginDeclarations(
   config: UserConfig,
@@ -153,10 +154,11 @@ export function mergePluginDeclarations(
       declarations[key] = { url: declaration.url, option: declaration.option };
       continue;
     }
-    const fallback = defaultPlugins[key];
+    const fallback =
+      themeConfig?.plugins?.optional?.[key] ?? defaultPlugins[key] ?? themeConfig?.plugins?.required?.[key];
     if (!fallback) {
       throw new ConfigError(
-        `plugin "${key}" has no source URL. Declare plugins.${key}: <url-or-path> or { url, option } in ngwg.yaml.`,
+        `plugin "${key}" has no source URL. Declare plugins.${key}.url, or use a theme-provided source in ngwg.yaml.`,
       );
     }
     declarations[key] = { url: fallback, option: declaration.option };
