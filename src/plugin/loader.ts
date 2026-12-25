@@ -235,6 +235,7 @@ export async function importPlugin(pluginRoot: string, manifest: PluginManifest,
 
 export interface LoadAllOptions {
   rootDir: string;
+  themeRoot?: string;
   config: UserConfig;
   themeConfig?: ThemeConfig;
   log: Logger;
@@ -289,7 +290,62 @@ export interface LoadAllResult {
  */
 export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResult> {
   const { rootDir, config, themeConfig, log, queue } = opts;
-  const declarations = mergePluginDeclarations(config, themeConfig, opts.defaultPlugins);
+  let declarations = mergePluginDeclarations(config, themeConfig, opts.defaultPlugins);
+  const embedded = themeConfig?.plugins?.embedded ?? {};
+  const themeSelector = typeof config.theme === "string" ? config.theme : Object.keys(config.theme ?? {})[0];
+  const themeTrusted = typeof config.theme === "object" && (config.theme as any)?.[themeSelector]?.trusted === true;
+  const preferred = Array.isArray(themeConfig?.preferred_plugins) ? themeConfig.preferred_plugins : [];
+  if (new Set(preferred).size !== preferred.length) {
+    throw new PluginLoadError(`theme.${themeSelector}.preferred_plugins must not contain duplicate plugin names`);
+  }
+  const embeddedEntries = Object.entries(embedded).map(([key, value]) => {
+    const entry = typeof value === "string" ? { path: value, policy: "required" as const } : value;
+    if (!entry || typeof entry.path !== "string" || !entry.path.trim()) {
+      throw new PluginLoadError(`theme embedded plugin "${key}" must declare a non-empty path`);
+    }
+    const policy = entry.policy ?? "required";
+    if (!["required", "preferred", "disabled"].includes(policy)) {
+      throw new PluginLoadError(`theme embedded plugin "${key}" has invalid policy "${policy}"`);
+    }
+    return { key, path: entry.path, policy };
+  });
+  for (const key of preferred) {
+    const entry = embeddedEntries.find((item) => item.key === key);
+    if (!entry || entry.policy !== "preferred") {
+      throw new PluginLoadError(`theme.${themeSelector}.preferred_plugins contains unsupported plugin "${key}"`);
+    }
+  }
+  const enabledEmbedded = [
+    ...embeddedEntries.filter(({ policy }) => policy === "required"),
+    ...preferred.map((key) => embeddedEntries.find((item) => item.key === key)!),
+  ];
+  if (embeddedEntries.length > 0 && !themeTrusted) {
+    throw new PluginLoadError(
+      `theme "${themeSelector ?? themeConfig?.name}" contains embedded plugins and requires ` +
+        `theme.${themeSelector ?? themeConfig?.name}.trusted: true in ngwg.yaml`,
+    );
+  }
+  const embeddedKeys = new Set(embeddedEntries.map(({ key }) => key));
+  for (const key of embeddedKeys) {
+    if (config.plugins?.[key] !== undefined) {
+      throw new PluginLoadError(`plugin "${key}" is owned by the selected theme; configure theme.${themeSelector}.preferred_plugins instead`);
+    }
+  }
+  const ordered: Record<string, { url: string; option?: Record<string, any> }> = {};
+  const themeRoot = path.resolve(opts.themeRoot ?? rootDir);
+  for (const { key, path: relative } of enabledEmbedded) {
+    if (path.isAbsolute(relative)) throw new PluginLoadError(`theme embedded plugin "${key}" path must be relative to the theme root`);
+    const pluginRoot = path.resolve(themeRoot, relative);
+    const rel = path.relative(themeRoot, pluginRoot);
+    if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      throw new PluginLoadError(`theme embedded plugin "${key}" path escapes the theme root`);
+    }
+    ordered[key] = { url: pluginRoot };
+  }
+  for (const [key, declaration] of Object.entries(declarations)) {
+    if (!embeddedKeys.has(key)) ordered[key] = declaration;
+  }
+  declarations = ordered;
 
   // optional theme plugins: never fetched, only hinted — and only when the
   // user (or theme required section) did not already declare them
@@ -410,7 +466,7 @@ export async function loadAllPlugins(opts: LoadAllOptions): Promise<LoadAllResul
     // trust gate for custom event injection: plugins.<key>.security.allowCustomEvent,
     // keyed by the plugin's declaration key in ngwg.yaml (not the manifest name,
     // which the plugin itself controls)
-    const trusted = (config.plugins?.[key] as any)?.security?.allowCustomEvent === true;
+    const trusted = enabledEmbedded.some((item) => item.key === key) || (config.plugins?.[key] as any)?.security?.allowCustomEvent === true;
     if (trusted) queue.trustPlugin(manifest.name);
 
     const surface = optionSurfaces.get(manifest.name);

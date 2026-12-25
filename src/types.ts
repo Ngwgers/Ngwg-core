@@ -246,6 +246,8 @@ export interface ThemeConfig {
     required?: Record<string, string>;
     /** nice-to-have plugins; never fetched automatically */
     optional?: Record<string, string>;
+    /** plugin directories shipped inside the theme; declaration order is load order */
+    embedded?: Record<string, string | { path: string; policy?: "required" | "preferred" | "disabled" }>;
   };
   /** posts per page on index listing (default 10) */
   per_page?: number;
@@ -254,6 +256,8 @@ export interface ThemeConfig {
    * must match an i18n/<lang>.yaml file name of this theme
    */
   default_language?: string;
+  /** User preference order for theme-supported optional plugins. */
+  preferred_plugins?: string[];
 }
 
 // ---------------------------------------------------------------------------

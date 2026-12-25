@@ -303,6 +303,7 @@ export class Engine {
       this.helperMap = {};
       const result = await loadAllPlugins({
         rootDir: this.rootDir,
+        themeRoot: this._pendingThemeRoot!,
         config,
         themeConfig,
         log: this.log,
