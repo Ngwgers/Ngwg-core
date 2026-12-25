@@ -71,7 +71,13 @@ export async function buildSiteData(
     post.meta._next = i < posts.length - 1 ? posts[i + 1] : null;
   });
 
-  const pages = all.filter((s) => s.kind === "page");
+  const pages = all.filter((s) => {
+    if (s.kind !== "page" || includeDrafts) return s.kind === "page";
+    if (s.meta.draft === true) return false;
+    if (s.meta.publish_at === undefined || s.meta.publish_at === null || s.meta.publish_at === "") return true;
+    const publishAt = new Date(s.meta.publish_at).getTime();
+    return Number.isFinite(publishAt) && publishAt <= Date.now();
+  });
 
   const tags: Record<string, SourceObject[]> = Object.create(null);
   const categories: Record<string, SourceObject[]> = Object.create(null);
