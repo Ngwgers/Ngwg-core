@@ -108,6 +108,11 @@ export interface RenderTask {
   copy?: { content: Uint8Array };
 }
 
+/** A plugin supplied task uses a URL relative to the public root. */
+export interface PluginRenderTask extends Omit<RenderTask, "outPath"> {
+  url: string;
+}
+
 /** Environment handed to a deployer plugin once per deploy run. */
 export interface DeployEnv {
   rootDir: string;

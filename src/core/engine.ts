@@ -39,6 +39,7 @@ import { normalizeLanguage } from "./i18n.ts";
 import { CORE_VERSION } from "../version.ts";
 import { buildSiteData } from "./data.ts";
 import { buildRenderTasks } from "./tasks.ts";
+import { safeJoin } from "./theme.ts";
 import { beginOutputTransaction } from "./output.ts";
 import type { DeployEnv, PluginContext, PluginOptions, RenderTask, SiteData, SourceObject, ThemeObject, UserConfig } from "../types.ts";
 
@@ -634,6 +635,20 @@ export class Engine {
         transaction.stagingDir,
         this.helperMap,
       );
+      const pluginTasks = (st.data.extra?.deployTasks ?? []) as Array<Record<string, any>>;
+      for (const supplied of pluginTasks) {
+        if (!supplied || typeof supplied.url !== "string" || !supplied.url.trim() || supplied.url.includes("\\")) {
+          throw new Error("plugin deploy task requires a non-empty URL using forward slashes");
+        }
+        if (supplied.copy && supplied.template) throw new Error(`plugin deploy task "${supplied.url}" cannot contain both template and copy payloads`);
+        const outPath = safeJoin(transaction.stagingDir, supplied.url);
+        tasks.push({ outPath, template: supplied.template, templateExt: supplied.templateExt, context: supplied.context, copy: supplied.copy });
+      }
+      const taskPaths = new Set<string>();
+      for (const task of tasks) {
+        if (taskPaths.has(task.outPath)) throw new Error(`output path collision: ${path.relative(transaction.stagingDir, task.outPath)} is claimed by multiple render tasks`);
+        taskPaths.add(task.outPath);
+      }
       // deployment language: user config wins over the $NGWG_LANG environment
       // variable; absent both, the deployer falls back to the theme's own
       // default_language. Normalized to lang_REGION ("zh_CN").

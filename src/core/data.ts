@@ -118,11 +118,28 @@ export async function buildSiteData(
   };
 
   for (const helper of helperPlugins) {
+    if (!helper.unit.beginBuild) continue;
+    const ctx = contexts.get(helper.plugin);
+    try {
+      await helper.unit.beginBuild(ctx!);
+    } catch (e) {
+      throw new Error(`helper plugin "${helper.unit.name}" beginBuild() failed: ${(e as Error).message}`);
+    }
+  }
+
+  for (const helper of helperPlugins) {
     if (!helper.unit.buildData) continue;
     const ctx = contexts.get(helper.plugin);
     try {
       const extra = await helper.unit.buildData(ctx!, data, posts);
-      Object.assign(data.extra, extra && typeof extra === "object" ? extra : {});
+      if (extra && typeof extra === "object") {
+        const { deployTasks, ...publicData } = extra;
+        if (deployTasks !== undefined) {
+          if (!Array.isArray(deployTasks)) throw new Error("deployTasks must be an array");
+          (data.extra.deployTasks ??= []).push(...deployTasks);
+        }
+        Object.assign(data.extra, publicData);
+      }
     } catch (e) {
       throw new Error(`helper plugin "${helper.unit.name}" buildData() failed: ${(e as Error).message}`);
     }

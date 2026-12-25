@@ -19,6 +19,7 @@
 
 import type {
   DeployEnv,
+  PluginRenderTask,
   PluginContext,
   RenderTask,
   SourceObject,
@@ -110,8 +111,10 @@ export interface HelperUnitV1 {
   version: string;
   /** functions exposed to themes as `h.<name>` inside templates */
   helpers: Record<string, (...args: any[]) => any>;
+  /** optional per-build reset, called before any buildData() hook */
+  beginBuild?(ctx: PluginContext): Promise<void> | void;
   /** optional: contribute extra data to site.data during pipeline step 7 */
-  buildData?(ctx: PluginContext, site: any, sources: SourceObject[]): Promise<Record<string, any>> | Record<string, any>;
+  buildData?(ctx: PluginContext, site: any, sources: SourceObject[]): Promise<Record<string, any> & { deployTasks?: PluginRenderTask[] }> | (Record<string, any> & { deployTasks?: PluginRenderTask[] });
   /**
    * optional: called once after all deployers wrote public/ — lets a helper
    * unit generate extra artifacts (e.g. sitemap.xml, rss.xml). Writing
