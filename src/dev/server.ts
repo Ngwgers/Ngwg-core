@@ -117,6 +117,7 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
       configFiles: CONFIG_FILENAMES.map((f) => path.join(rootDir, f)),
       themeRoot: st?.themeRoot ?? null,
       sourceDir: st ? path.resolve(rootDir, st.config.source_dir ?? "source") : null,
+      excludeDirs: st ? [path.resolve(rootDir, st.config.public_dir ?? "public")] : [],
       pluginDirs: [
         path.join(rootDir, ".ngwg", "plugins"),
         ...st.plugins.loaded.map((p) => p.root),

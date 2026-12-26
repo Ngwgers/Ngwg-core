@@ -33,6 +33,8 @@ export interface WatcherRoots {
   themeRoot: string | null;
   sourceDir: string | null;
   pluginDirs: string[];
+  /** Subtrees ignored when they sit under a recursively watched root. */
+  excludeDirs?: string[];
 }
 
 export interface WatchTarget {
@@ -111,6 +113,7 @@ export class Watcher {
   }
 
   private async handleEntry(abs: string, onEntry: (name: string) => void) {
+    if (this.isExcluded(abs)) return;
     // Recursive watchers report directory creation and rename events too.
     // Those paths are not source files and must not be handed to the build
     // pipeline (which may try to read them as files).
@@ -123,12 +126,21 @@ export class Watcher {
     onEntry(abs);
   }
 
+  private isExcluded(abs: string): boolean {
+    const resolved = path.resolve(abs);
+    return (this.roots.excludeDirs ?? []).some((dir) => {
+      const excluded = path.resolve(dir);
+      return resolved === excluded || resolved.startsWith(excluded + path.sep);
+    });
+  }
+
   private signatureOf(roots: WatcherRoots): string {
     return [
       ...roots.configFiles.map((f) => `config:${path.resolve(f)}`),
       `theme:${roots.themeRoot ? path.resolve(roots.themeRoot) : ""}`,
       `source:${roots.sourceDir ? path.resolve(roots.sourceDir) : ""}`,
       ...roots.pluginDirs.map((d) => `plugin:${path.resolve(d)}`),
+      ...(roots.excludeDirs ?? []).map((d) => `exclude:${path.resolve(d)}`),
     ].join("|");
   }
 

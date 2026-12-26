@@ -118,6 +118,21 @@ export class Engine {
       get config() {
         return engine.pluginConfigView();
       },
+      get theme() {
+        return engine.state?.theme.config ?? engine._pendingTheme?.config;
+      },
+      get language() {
+        const theme = engine.state?.theme ?? engine._pendingTheme;
+        const config = engine.state?.config ?? engine.currentConfig;
+        return normalizeLanguage(config?.language ?? process.env.NGWG_LANG) || normalizeLanguage(theme?.config.default_language) || undefined;
+      },
+      get translations() {
+        const theme = engine.state?.theme ?? engine._pendingTheme;
+        const config = engine.state?.config ?? engine.currentConfig;
+        const language = normalizeLanguage(config?.language ?? process.env.NGWG_LANG) || normalizeLanguage(theme?.config.default_language);
+        const table = theme?.i18n ?? {};
+        return table[language] ?? table[language.split("_")[0]] ?? {};
+      },
       trusted,
       log: {
         info: (m) => this.log.child(pluginName).info(m),

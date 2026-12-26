@@ -282,6 +282,12 @@ export interface PluginContext {
    * the full user config.
    */
   config: UserConfig;
+  /** Merged theme configuration (theme.yaml, declaration options, and selector overrides). */
+  theme: ThemeConfig | undefined;
+  /** Final normalized build language, including the theme default fallback. */
+  language: string | undefined;
+  /** Translation table selected for the final build language. */
+  translations: Record<string, any>;
   trusted: boolean;
   log: {
     info: (msg: string) => void;
