@@ -131,7 +131,7 @@ export async function buildSiteData(
     if (!helper.unit.buildData) continue;
     const ctx = contexts.get(helper.plugin);
     try {
-      const extra = await helper.unit.buildData(ctx!, data, posts);
+      const extra = await helper.unit.buildData(ctx!, data, all);
       if (extra && typeof extra === "object") {
         const { deployTasks, ...publicData } = extra;
         if (deployTasks !== undefined) {
