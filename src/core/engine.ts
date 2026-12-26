@@ -35,7 +35,7 @@ import {
 } from "../plugin/loader.ts";
 import { deployerClaims, matchExtensions, type DeployerUnitV1, type ParserUnitV1 } from "../plugin/protocol.ts";
 import { loadTheme, resolveThemeDir, resolveDeclaredTheme, declaredThemeLocalDir, declaredThemeOptions, ThemeError } from "./theme.ts";
-import { normalizeLanguage } from "./i18n.ts";
+import { normalizeLanguage, resolveThemeTranslations } from "./i18n.ts";
 import { CORE_VERSION } from "../version.ts";
 import { buildSiteData } from "./data.ts";
 import { buildRenderTasks } from "./tasks.ts";
@@ -124,14 +124,20 @@ export class Engine {
       get language() {
         const theme = engine.state?.theme ?? engine._pendingTheme;
         const config = engine.state?.config ?? engine.currentConfig;
-        return normalizeLanguage(config?.language ?? process.env.NGWG_LANG) || normalizeLanguage(theme?.config.default_language) || undefined;
+        return resolveThemeTranslations(
+          theme?.i18n ?? {},
+          config?.language ?? process.env.NGWG_LANG,
+          theme?.config.default_language,
+        ).language ?? (normalizeLanguage(config?.language ?? process.env.NGWG_LANG) || normalizeLanguage(theme?.config.default_language) || undefined);
       },
       get translations() {
         const theme = engine.state?.theme ?? engine._pendingTheme;
         const config = engine.state?.config ?? engine.currentConfig;
-        const language = normalizeLanguage(config?.language ?? process.env.NGWG_LANG) || normalizeLanguage(theme?.config.default_language);
-        const table = theme?.i18n ?? {};
-        return table[language] ?? table[language.split("_")[0]] ?? {};
+        return resolveThemeTranslations(
+          theme?.i18n ?? {},
+          config?.language ?? process.env.NGWG_LANG,
+          theme?.config.default_language,
+        ).translations;
       },
       trusted,
       log: {

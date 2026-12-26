@@ -21,6 +21,11 @@ function siblings(publicDir: string) {
   };
 }
 
+export function outputTransactionArtifacts(publicDir: string): string[] {
+  const paths = siblings(path.resolve(publicDir));
+  return [path.resolve(publicDir), paths.stagingDir, paths.backupDir, paths.markerFile];
+}
+
 async function pathExists(file: string): Promise<boolean> {
   try {
     await lstat(file);

@@ -12,6 +12,7 @@ import { Logger } from "../util/log.ts";
 import { CONFIG_FILENAMES } from "../config/loader.ts";
 import { exists, readBytes } from "../util/fs.ts";
 import { Watcher, planReload, mergeReloadPlans, type ReloadPlan, type WatcherRoots } from "./watcher.ts";
+import { outputTransactionArtifacts } from "../core/output.ts";
 
 const LIVE_RELOAD_JS = `
 // ngwg live-reload client
@@ -117,7 +118,7 @@ export async function startDevServer(opts: DevOptions): Promise<DevHandle> {
       configFiles: CONFIG_FILENAMES.map((f) => path.join(rootDir, f)),
       themeRoot: st?.themeRoot ?? null,
       sourceDir: st ? path.resolve(rootDir, st.config.source_dir ?? "source") : null,
-      excludeDirs: st ? [path.resolve(rootDir, st.config.public_dir ?? "public")] : [],
+      excludeDirs: st ? outputTransactionArtifacts(path.resolve(rootDir, st.config.public_dir ?? "public")) : [],
       pluginDirs: [
         path.join(rootDir, ".ngwg", "plugins"),
         ...st.plugins.loaded.map((p) => p.root),

@@ -29,3 +29,38 @@ export function normalizeLanguage(raw: string | undefined | null): string {
   if (!/^[a-z0-9]+$/i.test(region)) return lang;
   return `${lang}_${region.toUpperCase()}`;
 }
+
+/** Resolve a requested language against the theme's available translation files. */
+export function resolveThemeTranslations(
+  table: Record<string, Record<string, any>>,
+  requested: string | undefined,
+  defaultLanguage: string | undefined,
+): { language: string | undefined; translations: Record<string, any> } {
+  const keys = Object.keys(table).sort();
+  const pick = (raw: string | undefined): string | undefined => {
+    const tag = normalizeLanguage(raw);
+    if (!tag) return undefined;
+    if (keys.includes(tag)) return tag;
+    const lang = tag.split("_")[0];
+    if (lang !== tag && keys.includes(lang)) return lang;
+    return keys.find((key) => key.startsWith(`${lang}_`));
+  };
+
+  const layers = [...new Set([pick(defaultLanguage), pick(requested)].filter((key): key is string => !!key))];
+  if (!layers.length) {
+    const language = keys[0];
+    return { language, translations: language ? table[language] : {} };
+  }
+  const merge = (base: any, over: any): any => {
+    if (!over || typeof over !== "object" || Array.isArray(over)) return over;
+    if (!base || typeof base !== "object" || Array.isArray(base)) return over;
+    const result = { ...base };
+    for (const [name, value] of Object.entries(over)) result[name] = merge(result[name], value);
+    return result;
+  };
+  const translations: Record<string, any> = {};
+  for (const key of layers) {
+    Object.assign(translations, merge(translations, table[key] ?? {}));
+  }
+  return { language: layers[layers.length - 1], translations };
+}
