@@ -4,6 +4,7 @@
 // back to rewind the pipeline.
 
 import { watch, type FSWatcher } from "node:fs";
+import { lstat } from "node:fs/promises";
 import * as path from "node:path";
 
 export type ChangeKind = "config" | "theme" | "source" | "plugin" | "other";
@@ -86,27 +87,40 @@ export class Watcher {
     }
     for (const [dir, names] of configDirs) {
       this.add(dir, { recursive: false }, (name) => {
-        if (!names.has(name)) return;
-        this.classify(path.join(dir, name));
+        if (!names.has(path.basename(name))) return;
+        this.classify(name);
       });
     }
 
     // longest prefix wins when roots overlap (e.g. root == theme root)
     for (const t of targets) {
       if (t.file) continue;
-      this.add(t.root, { recursive: true }, (name) => this.classify(path.resolve(t.root, name)));
+      this.add(t.root, { recursive: true }, (name) => this.classify(name));
     }
   }
 
   private add(root: string, opts: { recursive: boolean }, onEntry: (name: string) => void) {
     try {
       const w = watch(root, opts, (_event, filename) => {
-        if (filename) onEntry(filename.toString());
+        if (filename) void this.handleEntry(path.resolve(root, filename.toString()), onEntry);
       });
       this.watchers.push(w);
     } catch {
       // directory may not exist (e.g. no plugin store yet) — ignore
     }
+  }
+
+  private async handleEntry(abs: string, onEntry: (name: string) => void) {
+    // Recursive watchers report directory creation and rename events too.
+    // Those paths are not source files and must not be handed to the build
+    // pipeline (which may try to read them as files).
+    try {
+      if ((await lstat(abs)).isDirectory()) return;
+    } catch {
+      // A deleted file is still a meaningful change; classify it even though
+      // it no longer exists by the time the event is handled.
+    }
+    onEntry(abs);
   }
 
   private signatureOf(roots: WatcherRoots): string {
