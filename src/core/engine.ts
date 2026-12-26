@@ -665,11 +665,6 @@ export class Engine {
         const outPath = safeJoin(transaction.stagingDir, supplied.url);
         tasks.push({ outPath, template: supplied.template, templateExt: supplied.templateExt, context: supplied.context, copy: supplied.copy });
       }
-      const taskPaths = new Set<string>();
-      for (const task of tasks) {
-        if (taskPaths.has(task.outPath)) throw new Error(`output path collision: ${path.relative(transaction.stagingDir, task.outPath)} is claimed by multiple render tasks`);
-        taskPaths.add(task.outPath);
-      }
       // deployment language: user config wins over the $NGWG_LANG environment
       // variable; absent both, the deployer falls back to the theme's own
       // default_language. Normalized to lang_REGION ("zh_CN").
@@ -686,15 +681,48 @@ export class Engine {
         concurrency: this.taskConcurrency(),
       };
 
+      // Preparation reserves outputs without adding routes or recursively
+      // dispatching variants. All declarations precede the first write.
+      const deployers = st.plugins.deployers;
+      const withIndex = deployers.map((d, i) => ({ d, i }));
+      const order = [...withIndex.filter((e) => !e.d.unit.fallback), ...withIndex.filter((e) => e.d.unit.fallback)];
+      const initialClaims: RenderTask[][] = deployers.map(() => []);
+      for (const task of tasks) {
+        const kind: "page" | "asset" = task.copy ? "asset" : "page";
+        const ext = path.extname(task.outPath).toLowerCase();
+        const idx = order.find(({ d }) => deployerClaims(d.unit, kind, ext, task.templateExt));
+        if (idx !== undefined) initialClaims[idx.i].push(task);
+      }
+      const additionalOutputs: string[] = [];
+      for (let i = 0; i < deployers.length; i++) {
+        const unit = deployers[i].unit;
+        if (!unit.prepareOutputs) continue;
+        const ctx = this.pluginContexts.get(deployers[i].plugin) ?? this.systemContext();
+        const extra = await unit.prepareOutputs(ctx, env, initialClaims[i]);
+        if (!Array.isArray(extra)) throw new Error(`deployer "${unit.name}" prepareOutputs must return an array`);
+        for (const url of extra) {
+          if (typeof url !== "string" || !url.trim() || url.includes("\\")) {
+            throw new Error(`deployer "${unit.name}" declared an invalid output URL`);
+          }
+          additionalOutputs.push(safeJoin(transaction.stagingDir, url));
+        }
+      }
+      const taskPaths = new Set<string>();
+      for (const output of [...tasks.map((task) => task.outPath), ...additionalOutputs].sort()) {
+        let parent = output;
+        while (parent !== transaction.stagingDir && parent !== path.dirname(parent)) {
+          if (taskPaths.has(parent)) throw new Error(`output path collision: ${path.relative(transaction.stagingDir, output)} is claimed by multiple render tasks`);
+          parent = path.dirname(parent);
+        }
+        taskPaths.add(output);
+      }
+
       // Partition tasks among deployer units in claim order (user config →
       // theme required → must-load fallback, flattened per-plugin unit order):
       // regular units match by declared types/extensions, and page tasks may be
       // further narrowed by the layout's source suffix (templateExtensions);
       // fallback units get whatever nobody claimed, after every regular unit had
       // its chance.
-      const deployers = st.plugins.deployers;
-      const withIndex = deployers.map((d, i) => ({ d, i }));
-      const order = [...withIndex.filter((e) => !e.d.unit.fallback), ...withIndex.filter((e) => e.d.unit.fallback)];
       const claimed: RenderTask[][] = deployers.map(() => []);
       const orphans: RenderTask[] = [];
       for (const task of tasks) {

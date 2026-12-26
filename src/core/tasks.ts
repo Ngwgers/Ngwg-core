@@ -64,7 +64,7 @@ export function buildRenderTasks(
     outPath: outPath(publicDir, url),
     template: templateName,
     templateExt: themeLayoutExt(theme, templateName),
-    context,
+    context: { ...context, page: { ...context.page, url } },
   });
 
   // posts — including hidden ones: a hidden post keeps its own page (it must

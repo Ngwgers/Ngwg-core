@@ -102,6 +102,8 @@ export interface DeployerUnitV1 {
    * unit order); fallback units form the tail of that order.
    */
   fallback?: boolean;
+  /** Declare additional output URLs before collision checks or any writes. */
+  prepareOutputs?(ctx: PluginContext, env: DeployEnv, tasks: RenderTask[]): Promise<string[]> | string[];
   /** write the matched tasks into env.publicDir */
   deploy(ctx: PluginContext, env: DeployEnv, tasks: RenderTask[]): Promise<void> | void;
 }
@@ -272,6 +274,9 @@ function validateDeployerUnit(unit: any, label: string, errors: string[]): void 
   }
   if (typeof unit.deploy !== "function") {
     errors.push(`${label}: deployer unit must implement deploy(ctx, env, tasks)`);
+  }
+  if (unit.prepareOutputs !== undefined && typeof unit.prepareOutputs !== "function") {
+    errors.push(`${label}: deployer unit "prepareOutputs" must be a function when provided`);
   }
 }
 

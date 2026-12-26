@@ -367,8 +367,14 @@ export function themeLayoutExt(theme: ThemeObject, name: string): string | undef
 /** Check an output file is inside publicDir (guards against path traversal). */
 export function safeJoin(publicDir: string, relPath: string): string {
   const root = path.resolve(publicDir);
-  const abs = path.resolve(root, relPath.replace(/^[/\\]+/, ""));
-  if (abs !== root && !abs.startsWith(root + path.sep)) {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(relPath);
+  } catch {
+    throw new ThemeError(`invalid output URL encoding: ${relPath}`);
+  }
+  const abs = path.resolve(root, decoded.replace(/^\/+/, ""));
+  if (decoded.includes("\\") || /[\x00-\x1f\x7f]/.test(decoded) || abs === root || !abs.startsWith(root + path.sep)) {
     throw new ThemeError(`refusing to write outside public dir: ${relPath}`);
   }
   return abs;
